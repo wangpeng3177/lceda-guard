@@ -1,0 +1,14 @@
+{
+  "format": "eprj3",
+  "name": "case-01-typec-ldo",
+  "friendlyName": "Case01 TypeC CC and 12V LDO Margin",
+  "createdWith": "4.1.126.e878aa07",
+  "schematics": [
+    {
+      "name": "Schematic1",
+      "pages": [
+        "sch/Schematic1/P1.esch2"
+      ]
+    }
+  ]
+}

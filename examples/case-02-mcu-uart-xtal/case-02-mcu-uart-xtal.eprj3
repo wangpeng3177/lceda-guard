@@ -1,0 +1,14 @@
+{
+  "format": "eprj3",
+  "name": "case-02-mcu-uart-xtal",
+  "friendlyName": "Case02 MCU UART Swap and Crystal Cap",
+  "createdWith": "4.1.126.e878aa07",
+  "schematics": [
+    {
+      "name": "Schematic1",
+      "pages": [
+        "sch/Schematic1/P1.esch2"
+      ]
+    }
+  ]
+}

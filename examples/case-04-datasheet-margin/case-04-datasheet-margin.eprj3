@@ -1,0 +1,14 @@
+{
+  "format": "eprj3",
+  "name": "case-04-datasheet-margin",
+  "friendlyName": "Case04 SY8089 Datasheet Margin Violation",
+  "createdWith": "4.1.126.e878aa07",
+  "schematics": [
+    {
+      "name": "Schematic1",
+      "pages": [
+        "sch/Schematic1/P1.esch2"
+      ]
+    }
+  ]
+}

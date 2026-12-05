@@ -1,0 +1,14 @@
+{
+  "format": "eprj3",
+  "name": "case-05-golden-555-typec",
+  "friendlyName": "Case05 Golden TypeC TP4056 555 Breathing LED",
+  "createdWith": "4.1.126.e878aa07",
+  "schematics": [
+    {
+      "name": "Schematic1",
+      "pages": [
+        "sch/Schematic1/P1.esch2"
+      ]
+    }
+  ]
+}

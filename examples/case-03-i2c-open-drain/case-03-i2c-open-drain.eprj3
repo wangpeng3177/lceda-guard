@@ -1,0 +1,14 @@
+{
+  "format": "eprj3",
+  "name": "case-03-i2c-open-drain",
+  "friendlyName": "Case03 I2C Bus Missing Pullups",
+  "createdWith": "4.1.126.e878aa07",
+  "schematics": [
+    {
+      "name": "Schematic1",
+      "pages": [
+        "sch/Schematic1/P1.esch2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "generatedAt": "2026-12-05T08:37:32.646Z",
+  "totalCases": 8,
+  "passedCases": 8,
+  "weightedCompletionRatePercent": 100,
+  "meetsOfficial80PercentGate": true,
+  "results": [
+    {
+      "id": "Case-01",
+      "type": "normal",
+      "description": "Type-C CC1/CC2 悬空 + 12V 经磁珠烧 6V LDO 与 6.3V 电容闭环修复",
+      "passed": true,
+      "details": {
+        "initialFindings": [
+          "TYPEC-CC-USB1",
+          "CAP-DERATE-C1",
+          "OV-REG-U1"
+        ],
+        "appliedFixes": 3,
+        "postRepairDrcViolations": 5,
+        "formatValidateOk": true,
+        "remainingFindingsAfterFix": [
+          "OV-REG-U1"
+        ]
+      }
+    },
+    {
+      "id": "Case-02",
+      "type": "normal",
+      "description": "UART TXD-TXD 同名直连冲突 + 8MHz 晶振电容 22uF 数量级误填自动修复",
+      "passed": true,
+      "details": {
+        "initialFindings": [
+          "UART-CROSS-UART_TX",
+          "XTAL-CAP-C1"
+        ],
+        "appliedFixes": 2,
+        "postFixScore": 100,
+        "remainingFindingsAfterFix": []
+      }
+    },
+    {
+      "id": "Case-03",
+      "type": "normal",
+      "description": "AHT20 温湿度传感器 I2C_SDA / I2C_SCL 总线缺失上拉电阻自动补齐",
+      "passed": true,
+      "details": {
+        "initialFindings": [
+          "I2C-PULLUP-I2C_SCL",
+          "I2C-PULLUP-I2C_SDA"
+        ],
+        "appliedFixes": 2,
+        "postFixScore": 100
+      }
+    },
+    {
+      "id": "Case-04",
+      "type": "normal",
+      "description": "外挂 SY8089 芯片 Datasheet 跨手册耐压越界与使能悬空审查及画布批注",
+      "passed": true,
+      "details": {
+        "findings": [
+          {
+            "id": "DS-MAXV-U1-IN",
+            "title": "跨手册审查：U1 (SY8089) 引脚 IN 接入 12V 超出手册极限 6V"
+          },
+          {
+            "id": "DS-EN-FLOAT-U1",
+            "title": "跨手册审查：U1 (SY8089) 使能引脚 EN 悬空"
+          }
+        ],
+        "annotatedCount": 2
+      }
+    },
+    {
+      "id": "Case-05",
+      "type": "normal",
+      "description": "零缺陷黄金基准板（Type-C 锂电充电 555 呼吸灯工程）零误报核验",
+      "passed": true,
+      "details": {
+        "status": "PASS",
+        "score": 100,
+        "findingsCount": 0,
+        "inferredRails": [
+          {
+            "netName": "GND",
+            "nominalVoltage": 0,
+            "sourceDescription": "地参考网络 (GND)"
+          },
+          {
+            "netName": "VBUS",
+            "nominalVoltage": 5,
+            "sourceDescription": "5V 标准供电网络 (VBUS)"
+          },
+          {
+            "netName": "VBAT",
+            "nominalVoltage": 4.2,
+            "sourceDescription": "单节锂电池供电网络 (VBAT, 满电 4.2V)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "Edge-01",
+      "type": "edge",
+      "description": "非法路径与非 .eprj3/.esch2 文件前置安全拦截",
+      "passed": true,
+      "details": {
+        "caughtMissing": true,
+        "caughtExt": true
+      }
+    },
+    {
+      "id": "Edge-02",
+      "type": "edge",
+      "description": "嘉立创EDA专业版 CLI 探测器、版本门禁与 Bridge 探针核验",
+      "passed": true,
+      "details": {
+        "version": "4.1.126.e878aa07",
+        "runMode": "ONLINE",
+        "connected": true
+      }
+    },
+    {
+      "id": "Edge-03",
+      "type": "edge",
+      "description": "无云端模型 Key 安全降级运行与用户原始工程文件零篡改哈希校验",
+      "passed": true,
+      "details": {
+        "sourceSha256Unchanged": true,
+        "offlineFindingsPreserved": 3
+      }
+    }
+  ]
+}
