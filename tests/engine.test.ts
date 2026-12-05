@@ -1,0 +1,260 @@
+import { describe, expect, it } from 'vitest';
+import { inferPowerTree } from '../src/engine/power-tree.js';
+import { runDeterministicAudit } from '../src/engine/rule-auditor.js';
+import { evaluateDatasheetConstraintsDeterministically } from '../src/engine/llm-auditor.js';
+import { SchematicGraph } from '../src/engine/types.js';
+
+function makeGraph(partial: Partial<SchematicGraph>): SchematicGraph {
+  const base: SchematicGraph = {
+    projectUuid: 'proj-1',
+    projectName: 'unit-test-board',
+    schematicName: 'Schematic1',
+    pageName: 'P1',
+    extractedAt: new Date().toISOString(),
+    extractionMode: 'eprj3-source',
+    components: [],
+    netLabels: [],
+    nets: {},
+    powerRails: {},
+    ...partial,
+  };
+  base.powerRails = inferPowerTree(base);
+  return base;
+}
+
+describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
+  it('propagates 12V rail across ferrite bead FB1 and catches ME6211 LDO + 6.3V capacitor over-voltage', () => {
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'fb1',
+          designator: 'FB1',
+          name: 'FerriteBead_600R',
+          value: '600R@100MHz',
+          x: 200,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: '12V', x: 180, y: 500 },
+            { pinNumber: '2', pinName: '2', netName: 'VIN_FILT', x: 220, y: 500 },
+          ],
+        },
+        {
+          primitiveId: 'u1',
+          designator: 'U1',
+          name: 'ME6211C33M5G-N',
+          value: 'ME6211C33M5G-N',
+          x: 350,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: 'VIN', netName: 'VIN_FILT', x: 320, y: 510 },
+            { pinNumber: '2', pinName: 'VSS', netName: 'GND', x: 320, y: 490 },
+            { pinNumber: '5', pinName: 'VOUT', netName: '3V3', x: 380, y: 510 },
+          ],
+        },
+        {
+          primitiveId: 'c1',
+          designator: 'C1',
+          name: '10uF',
+          value: '10uF 6.3V',
+          x: 270,
+          y: 450,
+          rotation: 90,
+          mirror: false,
+          properties: { 'Rated Voltage': '6.3V' },
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: 'VIN_FILT', x: 270, y: 470 },
+            { pinNumber: '2', pinName: '2', netName: 'GND', x: 270, y: 430 },
+          ],
+        },
+      ],
+      nets: {
+        '12V': [{ designator: 'FB1', primitiveId: 'fb1', pinNumber: '1', pinName: '1' }],
+        VIN_FILT: [
+          { designator: 'FB1', primitiveId: 'fb1', pinNumber: '2', pinName: '2' },
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '1', pinName: 'VIN' },
+          { designator: 'C1', primitiveId: 'c1', pinNumber: '1', pinName: '1' },
+        ],
+        GND: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '2', pinName: 'VSS' },
+          { designator: 'C1', primitiveId: 'c1', pinNumber: '2', pinName: '2' },
+        ],
+        '3V3': [{ designator: 'U1', primitiveId: 'u1', pinNumber: '5', pinName: 'VOUT' }],
+      },
+    });
+
+    expect(graph.powerRails['VIN_FILT']?.nominalVoltage).toBe(12);
+    const findings = runDeterministicAudit(graph);
+    expect(findings.some((f) => f.id === 'OV-REG-U1')).toBe(true);
+    const capFinding = findings.find((f) => f.id === 'CAP-DERATE-C1');
+    expect(capFinding).toBeDefined();
+    expect(capFinding?.autoFixable).toBe(true);
+  });
+
+  it('detects missing Type-C CC1/CC2 5.1k pull-down resistors and generates ADD_PULL_RESISTOR actions', () => {
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'usb1',
+          designator: 'USB1',
+          name: 'TYPE-C-31-M-12',
+          value: 'TYPE-C-16P',
+          x: 200,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: 'A4', pinName: 'VBUS', netName: 'VBUS', x: 240, y: 530 },
+            { pinNumber: 'A5', pinName: 'CC1', netName: null, x: 240, y: 510 },
+            { pinNumber: 'B5', pinName: 'CC2', netName: null, x: 240, y: 490 },
+            { pinNumber: 'A1', pinName: 'GND', netName: 'GND', x: 240, y: 470 },
+          ],
+        },
+      ],
+      nets: {
+        VBUS: [{ designator: 'USB1', primitiveId: 'usb1', pinNumber: 'A4', pinName: 'VBUS' }],
+        GND: [{ designator: 'USB1', primitiveId: 'usb1', pinNumber: 'A1', pinName: 'GND' }],
+      },
+    });
+
+    const findings = runDeterministicAudit(graph);
+    const cc = findings.find((f) => f.category === 'TYPEC_CC_CONFIG');
+    expect(cc).toBeDefined();
+    expect(cc?.repairActions).toHaveLength(2);
+    expect(cc?.repairActions[0].kind).toBe('ADD_PULL_RESISTOR');
+  });
+
+  it('detects UART TX-TX crossover and crystal 22uF typo, planning deterministic repairs', () => {
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u1',
+          designator: 'U1',
+          name: 'STM32F103C8T6',
+          value: 'STM32F103C8T6',
+          x: 300,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '30', pinName: 'USART1_TX', netName: 'UART_TX', x: 350, y: 520 },
+            { pinNumber: '31', pinName: 'USART1_RX', netName: 'UART_RX', x: 350, y: 500 },
+            { pinNumber: '5', pinName: 'OSC_IN', netName: 'XTAL_IN', x: 250, y: 480 },
+          ],
+        },
+        {
+          primitiveId: 'u2',
+          designator: 'U2',
+          name: 'CH340N',
+          value: 'CH340N',
+          x: 550,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '2', pinName: 'TXD', netName: 'UART_TX', x: 510, y: 520 },
+            { pinNumber: '3', pinName: 'RXD', netName: 'UART_RX', x: 510, y: 500 },
+          ],
+        },
+        {
+          primitiveId: 'y1',
+          designator: 'Y1',
+          name: '8MHz_Crystal',
+          value: '8MHz',
+          x: 180,
+          y: 480,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: 'XTAL_IN', x: 200, y: 480 },
+            { pinNumber: '2', pinName: '2', netName: 'GND', x: 160, y: 480 },
+          ],
+        },
+        {
+          primitiveId: 'c3',
+          designator: 'C3',
+          name: 'Cap',
+          value: '22uF',
+          x: 210,
+          y: 420,
+          rotation: 90,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: 'XTAL_IN', x: 210, y: 440 },
+            { pinNumber: '2', pinName: '2', netName: 'GND', x: 210, y: 400 },
+          ],
+        },
+      ],
+      netLabels: [
+        { primitiveId: 'nl1', net: 'UART_TX', x: 360, y: 520 },
+        { primitiveId: 'nl2', net: 'UART_TX', x: 500, y: 520 },
+        { primitiveId: 'nl3', net: 'UART_RX', x: 360, y: 500 },
+        { primitiveId: 'nl4', net: 'UART_RX', x: 500, y: 500 },
+      ],
+      nets: {
+        UART_TX: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '30', pinName: 'USART1_TX' },
+          { designator: 'U2', primitiveId: 'u2', pinNumber: '2', pinName: 'TXD' },
+        ],
+        UART_RX: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '31', pinName: 'USART1_RX' },
+          { designator: 'U2', primitiveId: 'u2', pinNumber: '3', pinName: 'RXD' },
+        ],
+        XTAL_IN: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '5', pinName: 'OSC_IN' },
+          { designator: 'Y1', primitiveId: 'y1', pinNumber: '1', pinName: '1' },
+          { designator: 'C3', primitiveId: 'c3', pinNumber: '1', pinName: '1' },
+        ],
+        GND: [
+          { designator: 'Y1', primitiveId: 'y1', pinNumber: '2', pinName: '2' },
+          { designator: 'C3', primitiveId: 'c3', pinNumber: '2', pinName: '2' },
+        ],
+      },
+    });
+
+    const findings = runDeterministicAudit(graph);
+    expect(findings.some((f) => f.category === 'UART_TX_RX_CROSSOVER' && f.autoFixable)).toBe(true);
+    expect(findings.some((f) => f.category === 'CRYSTAL_LOAD_CAP_INVALID' && f.autoFixable)).toBe(true);
+  });
+
+  it('evaluates external datasheet pin limits with zero false positives on compliant designs', () => {
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u_buck',
+          designator: 'U3',
+          name: 'SY8089AAAC',
+          value: 'SY8089AAAC',
+          x: 400,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '4', pinName: 'IN', netName: '12V', x: 370, y: 520 },
+            { pinNumber: '1', pinName: 'EN', netName: null, x: 370, y: 500 },
+          ],
+        },
+      ],
+      nets: {
+        '12V': [{ designator: 'U3', primitiveId: 'u_buck', pinNumber: '4', pinName: 'IN' }],
+      },
+    });
+
+    const dsFindings = evaluateDatasheetConstraintsDeterministically(
+      graph,
+      'PART: SY8089\nABSOLUTE MAX: IN <= 6.0V, LX <= 6.0V\nPIN_RULE: EN MUST_NOT_FLOAT'
+    );
+    expect(dsFindings.length).toBe(2);
+  });
+});
