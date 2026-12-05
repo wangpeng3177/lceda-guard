@@ -1,0 +1,47 @@
+{
+  "name": "lceda-guard",
+  "version": "0.2.0",
+  "description": "基于嘉立创EDA专业版 CLI 的原理图跨手册语义避坑审查与自动修复 Agent (#嘉立创EDA AI生态热身赛)",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "lceda-guard": "./dist/cli.js"
+  },
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsc -p tsconfig.json",
+    "detect": "tsx src/cli.ts detect",
+    "audit": "tsx src/cli.ts audit",
+    "fix": "tsx src/cli.ts fix",
+    "build:benchmarks": "tsx scripts/build-benchmark-boards.ts",
+    "verify:acceptance": "tsx scripts/verify-acceptance.ts",
+    "bench:models": "tsx scripts/bench-models.ts",
+    "showcase": "tsx scripts/verify-acceptance.ts --visual",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "easyeda",
+    "jlceda",
+    "lceda-pro",
+    "eda",
+    "hardware-agent",
+    "drc",
+    "schematic-review",
+    "mcp"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.7",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "tsx": "^4.19.2",
+    "vitest": "^2.1.8"
+  }
+}
