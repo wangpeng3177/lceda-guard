@@ -13,7 +13,7 @@
 | **G2** | 双引擎检出 5 大类首板翻车隐患（Type-C CC 5.1kΩ、I2C 上拉、电源树耐压降额、UART 同名反接、晶振容值异常 + 外挂手册约束），黄金板 0 误报 | `src/engine/rule-auditor.ts`<br>`src/engine/llm-auditor.ts` | `npm run verify:acceptance` | `Case-01 ~ Case-04` 预设隐患 100% 检出；`Case-05` 黄金基准板 `0` 误报 (`100/100` 分) | ✅ 已达成 |
 | **G3** | 调用 `SCH_Source*` 接口写入画布高亮批注框，并对确定性缺陷自动放置电阻连线、修改容值/耐压属性、交叉对调网络标签，过检 `SCH_Drc` 与 `format validate` | `src/eda/repairer.ts`<br>`src/eda/session.ts` | `npm run verify:acceptance` | 修复后复测自检隐患消除、`waitForPersistReady` & `waitForAllDocsConsistent` 通过、`format validate` 零错误 | ✅ 已达成 |
 | **G4** | 自动导出修复前后原理图渲染对比 PNG 及结构化中文 Markdown / HTML / JSON 审查报告 | `src/report/reporter.ts` | `npx tsx src/cli.ts fix examples/case-01-typec-ldo -o artifacts/case-01` | 生成 `AUDIT_REPORT.md`、`audit-report.html`、`schematic-before.png`、`schematic-after.png` | ✅ 已达成 |
-| **G5** | 支持多模型厂商统一接入验证及 MCP / Skill 生态集成 | `src/engine/llm-auditor.ts`<br>`src/mcp/server.ts`<br>`SKILL.md` | `npm run bench:models` | 原生内置 DeepSeek、OpenAI/Codex、Google Gemini、豆包、通义千问、智谱 GLM、Ollama 7 家适配器及断网安全降级 | ✅ 已达成 |
+| **G5** | 支持多模型厂商统一接入验证及 MCP / Skill 生态集成 | `src/engine/llm-auditor.ts`<br>`src/mcp/server.ts`<br>`SKILL.md` | `npm run bench:models` | 原生内置 DeepSeek、OpenAI/Codex、Google Gemini、豆包、通义千问、智谱 GLM、Ollama 7 家适配器及断网安全降级（适配器与降级逻辑已实现；**各厂商真实联网实测结果待 API Key 配置后由 `npm run bench:models` 生成 `artifacts/MODEL_COMPATIBILITY.md`，当前尚未实测**） | 🟡 代码就绪，实测待完成 |
 
 ---
 
