@@ -1,0 +1,9 @@
+* text=auto
+*.esch2 text eol=lf
+*.epru text eol=lf
+*.epcb2 text eol=lf
+*.epan2 text eol=lf
+*.eprj3 text eol=lf
+*.sh text eol=lf
+*.epro2 binary
+*.png binary
