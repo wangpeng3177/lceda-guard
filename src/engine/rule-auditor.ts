@@ -541,5 +541,203 @@ export function runDeterministicAudit(graph: SchematicGraph): AuditFinding[] {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // 6. Adjustable Regulator Feedback Divider Output Voltage Verification
+  // -------------------------------------------------------------------------
+  const ADJUSTABLE_VREF_SPECS: Array<{ pattern: RegExp; vref: number; datasheet: string }> = [
+    { pattern: /SY8089|MT3608|TLV62569|RY8310/i, vref: 0.6, datasheet: 'Datasheet Reference Voltage V_REF = 0.6V, VOUT = 0.6 * (1 + R_top / R_bot)' },
+    { pattern: /MP1584|MP2359|MP2315/i, vref: 0.8, datasheet: 'MPS Buck Datasheet: V_REF = 0.8V, VOUT = 0.8 * (1 + R_top / R_bot)' },
+    { pattern: /TPS5430|TPS54331/i, vref: 1.221, datasheet: 'TI TPS5430 Datasheet: V_REF = 1.221V, VOUT = 1.221 * (1 + R_top / R_bot)' },
+    { pattern: /LM2596|XL4015|AMS1117-ADJ|LM317/i, vref: 1.25, datasheet: 'Datasheet Reference Voltage V_REF = 1.25V, VOUT = 1.25 * (1 + R_top / R_bot)' },
+  ];
+
+  for (const comp of graph.components) {
+    const label = `${comp.value} ${comp.name} ${comp.manufacturerPart ?? ''}`;
+    const fbSpec = ADJUSTABLE_VREF_SPECS.find((s) => s.pattern.test(label));
+    if (!fbSpec) continue;
+
+    const fbPin = comp.pins.find((p) => /^(FB|VFB|ADJ)$/i.test(p.pinName));
+    if (!fbPin?.netName) continue;
+
+    const fbPeers = graph.nets[fbPin.netName] ?? [];
+    let rTop: { comp: SchematicComponentNode; ohms: number; outNet: string; targetV: number } | null = null;
+    let rBot: { comp: SchematicComponentNode; ohms: number } | null = null;
+
+    for (const peer of fbPeers) {
+      if (peer.primitiveId === comp.primitiveId) continue;
+      const rc = compById.get(peer.primitiveId);
+      if (!rc || !/^R\d+$/i.test(rc.designator)) continue;
+      const ohms = parseResistanceOhms(rc.value || rc.name);
+      if (!ohms || ohms <= 0) continue;
+      const otherPin = rc.pins.find((p) => p.pinNumber !== peer.pinNumber);
+      if (!otherPin?.netName) continue;
+
+      if (/^(GND|AGND|PGND|VSS)$/i.test(otherPin.netName) || graph.powerRails[otherPin.netName]?.nominalVoltage === 0) {
+        rBot = { comp: rc, ohms };
+      } else {
+        const outRail = graph.powerRails[otherPin.netName];
+        if (outRail && outRail.nominalVoltage > 0) {
+          rTop = { comp: rc, ohms, outNet: otherPin.netName, targetV: outRail.nominalVoltage };
+        }
+      }
+    }
+
+    if (rTop && rBot) {
+      const calcV = fbSpec.vref * (1 + rTop.ohms / rBot.ohms);
+      const relErr = Math.abs(calcV - rTop.targetV) / rTop.targetV;
+      if (relErr > 0.08) {
+        const idealRtopOhms = rBot.ohms * (rTop.targetV / fbSpec.vref - 1);
+        const idealRtopStr =
+          idealRtopOhms >= 1000 ? `${(idealRtopOhms / 1000).toFixed(1)}kΩ` : `${Math.round(idealRtopOhms)}Ω`;
+
+        findings.push({
+          id: `FB-DIV-${comp.designator}`,
+          category: 'FEEDBACK_DIVIDER_MISMATCH',
+          severity: 'CRITICAL',
+          title: `${comp.designator} 反馈分压计算输出 ${calcV.toFixed(2)}V，与网络 ${rTop.outNet} (${rTop.targetV}V) 不符`,
+          designators: [comp.designator, rTop.comp.designator, rBot.comp.designator],
+          nets: [fbPin.netName, rTop.outNet],
+          evidence: `按基准电压 Vref=${fbSpec.vref}V 与分压电阻 ${rTop.comp.designator} (${rTop.comp.value}) / ${rBot.comp.designator} (${rBot.comp.value}) 核算，实际输出电压为 ${calcV.toFixed(2)}V，相对目标轨 ${rTop.outNet} (${rTop.targetV}V) 偏差 ${(relErr * 100).toFixed(1)}%。`,
+          datasheetReference: fbSpec.datasheet,
+          suggestion: `保持下分压 ${rBot.comp.designator} 不变时，需将上分压电阻 ${rTop.comp.designator} 调整至约 ${idealRtopStr}。`,
+          detectedBy: 'deterministic-graph',
+          autoFixable: true,
+          repairActions: [
+            {
+              kind: 'UPDATE_COMPONENT_PROPERTY',
+              primitiveId: rTop.comp.primitiveId,
+              designator: rTop.comp.designator,
+              propertyKey: 'Value',
+              oldValue: rTop.comp.value,
+              newValue: idealRtopStr,
+            },
+          ],
+          annotationBox: buildAnnotationBox(
+            comp,
+            `[CRITICAL] ${comp.designator} 输出=${calcV.toFixed(2)}V (目标 ${rTop.targetV}V)`
+          ),
+        });
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 7. MCU BOOT0 / NRST Floating Pin Check & Decoupling Capacitor Check
+  // -------------------------------------------------------------------------
+  const MCU_PATTERN = /STM32|GD32|CH32|ESP32|RP2040|NRF52|ATMEGA/i;
+  let mcuFixOffset = 0;
+
+  for (const comp of graph.components) {
+    const label = `${comp.value} ${comp.name} ${comp.manufacturerPart ?? ''}`;
+    if (!MCU_PATTERN.test(label)) continue;
+
+    // 7A. BOOT0 / NRST floating check
+    for (const pin of comp.pins) {
+      const isBoot = /^BOOT0?$/i.test(pin.pinName);
+      const isReset = /^(NRST|RESET|RST|NRESET)$/i.test(pin.pinName);
+      if (!isBoot && !isReset) continue;
+
+      const isFloating = !pin.netName || /^\$?UNCONNECTED/i.test(pin.netName);
+      if (!isFloating) continue;
+
+      const newRef = nextDesignator(existingDesignators, 'R');
+      const netName = `${comp.designator}_${pin.pinName}`;
+      const railType = isBoot ? 'GROUND' : 'POWER';
+      const railNet = isBoot ? 'GND' : defaultLogicRail;
+
+      findings.push({
+        id: `MCU-PIN-${comp.designator}-${pin.pinName}`,
+        category: 'MCU_BOOT_RESET_FLOATING',
+        severity: isBoot ? 'ERROR' : 'WARNING',
+        title: `MCU ${comp.designator} 引脚 ${pin.pinName} 悬空，存在启动/复位异常风险`,
+        designators: [comp.designator],
+        nets: ['UNCONNECTED'],
+        evidence: isBoot
+          ? `${comp.designator} 的 ${pin.pinName} 引脚未接任何下拉电阻或确定电平，上电采样可能进入随机 Bootloader 模式导致程序不运行。`
+          : `${comp.designator} 的复位引脚 ${pin.pinName} 悬空，受干扰易发生误复位。`,
+        datasheetReference: isBoot
+          ? 'MCU Hardware Getting Started (AN2586/AN4488): BOOT0 must be pulled low to GND (e.g. 10kΩ) for normal Flash boot.'
+          : 'MCU Hardware Design Guide: NRST should be pulled up to VDD (10kΩ) with a 100nF capacitor to GND.',
+        suggestion: isBoot
+          ? `为 ${comp.designator}.${pin.pinName} 添加 10kΩ 下拉电阻至 GND。`
+          : `为 ${comp.designator}.${pin.pinName} 添加 10kΩ 上拉电阻至 ${defaultLogicRail}。`,
+        detectedBy: 'deterministic-graph',
+        autoFixable: true,
+        repairActions: [
+          {
+            kind: 'ADD_PULL_RESISTOR',
+            targetDesignator: comp.designator,
+            targetPinNumber: pin.pinNumber,
+            netName,
+            railNet,
+            railType,
+            resistanceValue: '10kΩ',
+            deviceName: '0603WAF1002T5E',
+            newDesignator: newRef,
+            anchorX: pin.x + 80 + mcuFixOffset * 60,
+            anchorY: pin.y - 40,
+            pinX: pin.x,
+            pinY: pin.y,
+          },
+        ],
+        annotationBox: buildAnnotationBox(comp, `[${isBoot ? 'ERROR' : 'WARNING'}] ${comp.designator}.${pin.pinName} 悬空`),
+      });
+      mcuFixOffset++;
+    }
+
+    // 7B. MCU Supply Rail Decoupling Capacitor Check (10nF ~ 10uF to GND)
+    const checkedSupplyNets = new Set<string>();
+    for (const pin of comp.pins) {
+      if (!/^(VDD|VCC|VDDA)$/i.test(pin.pinName) || !pin.netName) continue;
+      if (checkedSupplyNets.has(pin.netName)) continue;
+      checkedSupplyNets.add(pin.netName);
+
+      const rail = graph.powerRails[pin.netName];
+      if (rail && rail.nominalVoltage === 0) continue;
+
+      const netMembers = graph.nets[pin.netName] ?? [];
+      const hasDecouplingCap = netMembers.some((m) => {
+        const c = compById.get(m.primitiveId);
+        if (!c || !/^C\d+$/i.test(c.designator)) return false;
+        const other = c.pins.find((p) => p.pinNumber !== m.pinNumber);
+        if (!other?.netName || !/^(GND|AGND|VSS)$/i.test(other.netName)) return false;
+        const cap = parseCapacitanceFarads(c.value || c.name);
+        return !cap || (cap.farads >= 10e-9 && cap.farads <= 22e-6);
+      });
+
+      if (!hasDecouplingCap) {
+        const newCapRef = nextDesignator(existingDesignators, 'C');
+        findings.push({
+          id: `DECAP-${comp.designator}-${pin.netName}`,
+          category: 'IC_DECOUPLING_MISSING',
+          severity: 'WARNING',
+          title: `MCU ${comp.designator} 供电网络 ${pin.netName} 缺少退耦电容`,
+          designators: [comp.designator],
+          nets: [pin.netName],
+          evidence: `${comp.designator} 的电源脚 ${pin.pinName} 连接在 ${pin.netName}，但该供电网络上未检出对 GND 的 100nF 退耦电容。`,
+          datasheetReference:
+            'MCU Power Supply Scheme: Place at least one 100nF ceramic decoupling capacitor close to each VDD/VSS pair.',
+          suggestion: `在 ${pin.netName} 与 GND 之间补充 100nF (0603, X7R) 退耦电容。`,
+          detectedBy: 'deterministic-graph',
+          autoFixable: true,
+          repairActions: [
+            {
+              kind: 'ADD_DECOUPLING_CAP',
+              targetDesignator: comp.designator,
+              railNet: pin.netName,
+              capacitanceValue: '100nF',
+              deviceName: 'CC0603KRX7R9BB104',
+              newDesignator: newCapRef,
+              anchorX: comp.x + 110 + mcuFixOffset * 60,
+              anchorY: comp.y + 60,
+            },
+          ],
+          annotationBox: buildAnnotationBox(comp, `[WARNING] ${comp.designator}: ${pin.netName} 缺退耦电容`),
+        });
+        mcuFixOffset++;
+      }
+    }
+  }
+
   return findings;
 }

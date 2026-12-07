@@ -8,7 +8,7 @@ import { runLlmDatasheetAudit } from './engine/llm-auditor.js';
 import { AuditFinding, AuditReport } from './engine/types.js';
 import { renderHtmlReport, renderMarkdownReport } from './report/reporter.js';
 
-export const TOOL_VERSION = '0.2.0';
+export const TOOL_VERSION = '0.3.0';
 
 function computeHealthScore(findings: AuditFinding[]): number {
   let score = 100;

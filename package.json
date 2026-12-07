@@ -1,6 +1,6 @@
 {
   "name": "lceda-guard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "基于嘉立创EDA专业版 CLI 的原理图跨手册语义避坑审查与自动修复 Agent (#嘉立创EDA AI生态热身赛)",
   "type": "module",
   "license": "MIT",

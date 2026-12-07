@@ -8,6 +8,8 @@ export type RuleCategory =
   | 'UART_TX_RX_CROSSOVER'
   | 'CRYSTAL_LOAD_CAP_INVALID'
   | 'IC_DECOUPLING_MISSING'
+  | 'MCU_BOOT_RESET_FLOATING'
+  | 'FEEDBACK_DIVIDER_MISMATCH'
   | 'DATASHEET_SEMANTIC_VIOLATION';
 
 export interface PinConnection {
@@ -102,6 +104,16 @@ export type RepairAction =
       labelANet: string;
       labelBId: string;
       labelBNet: string;
+    }
+  | {
+      kind: 'ADD_DECOUPLING_CAP';
+      targetDesignator: string;
+      railNet: string;
+      capacitanceValue: string;
+      deviceName: string;
+      newDesignator: string;
+      anchorX: number;
+      anchorY: number;
     }
   | {
       kind: 'ANNOTATE_ONLY';

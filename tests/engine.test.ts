@@ -257,4 +257,108 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
     );
     expect(dsFindings.length).toBe(2);
   });
+
+  it('catches feedback divider mismatch on adjustable buck (SY8089 Vref=0.6V)', () => {
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u1',
+          designator: 'U1',
+          name: 'SY8089AAAC',
+          value: 'SY8089AAAC',
+          x: 400,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '4', pinName: 'IN', netName: '5V', x: 370, y: 520 },
+            { pinNumber: '5', pinName: 'FB', netName: 'FB_NET', x: 430, y: 500 },
+          ],
+        },
+        {
+          primitiveId: 'r1',
+          designator: 'R1',
+          name: 'Resistor',
+          value: '100k',
+          x: 500,
+          y: 520,
+          rotation: 90,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: '3V3', x: 500, y: 540 },
+            { pinNumber: '2', pinName: '2', netName: 'FB_NET', x: 500, y: 500 },
+          ],
+        },
+        {
+          primitiveId: 'r2',
+          designator: 'R2',
+          name: 'Resistor',
+          value: '10k',
+          x: 500,
+          y: 440,
+          rotation: 90,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: 'FB_NET', x: 500, y: 460 },
+            { pinNumber: '2', pinName: '2', netName: 'GND', x: 500, y: 420 },
+          ],
+        },
+      ],
+      nets: {
+        '5V': [{ designator: 'U1', primitiveId: 'u1', pinNumber: '4', pinName: 'IN' }],
+        '3V3': [{ designator: 'R1', primitiveId: 'r1', pinNumber: '1', pinName: '1' }],
+        FB_NET: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '5', pinName: 'FB' },
+          { designator: 'R1', primitiveId: 'r1', pinNumber: '2', pinName: '2' },
+          { designator: 'R2', primitiveId: 'r2', pinNumber: '1', pinName: '1' },
+        ],
+        GND: [{ designator: 'R2', primitiveId: 'r2', pinNumber: '2', pinName: '2' }],
+      },
+    });
+
+    // 0.6 * (1 + 100k / 10k) = 6.6V vs 3.3V net
+    const findings = runDeterministicAudit(graph);
+    const fb = findings.find((f) => f.category === 'FEEDBACK_DIVIDER_MISMATCH');
+    expect(fb).toBeDefined();
+    expect(fb?.autoFixable).toBe(true);
+    expect(fb?.repairActions[0]?.kind).toBe('UPDATE_COMPONENT_PROPERTY');
+  });
+
+  it('catches floating BOOT0/NRST pins and missing VDD decoupling cap on STM32 MCU', () => {
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u1',
+          designator: 'U1',
+          name: 'STM32F103C8T6',
+          value: 'STM32F103C8T6',
+          x: 350,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '24', pinName: 'VDD', netName: '3V3', x: 350, y: 560 },
+            { pinNumber: '23', pinName: 'VSS', netName: 'GND', x: 350, y: 440 },
+            { pinNumber: '44', pinName: 'BOOT0', netName: null, x: 280, y: 480 },
+            { pinNumber: '7', pinName: 'NRST', netName: null, x: 280, y: 500 },
+          ],
+        },
+      ],
+      nets: {
+        '3V3': [{ designator: 'U1', primitiveId: 'u1', pinNumber: '24', pinName: 'VDD' }],
+        GND: [{ designator: 'U1', primitiveId: 'u1', pinNumber: '23', pinName: 'VSS' }],
+      },
+    });
+
+    const findings = runDeterministicAudit(graph);
+    expect(findings.some((f) => f.id === 'MCU-PIN-U1-BOOT0')).toBe(true);
+    expect(findings.some((f) => f.id === 'MCU-PIN-U1-NRST')).toBe(true);
+    const decap = findings.find((f) => f.category === 'IC_DECOUPLING_MISSING');
+    expect(decap).toBeDefined();
+    expect(decap?.repairActions[0]?.kind).toBe('ADD_DECOUPLING_CAP');
+  });
 });
