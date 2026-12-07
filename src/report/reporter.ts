@@ -11,37 +11,37 @@ function escapeHtml(raw: string): string {
 
 export function renderMarkdownReport(report: AuditReport, reportDir?: string): string {
   const lines: string[] = [];
-  const badge = report.status === 'PASS' ? '✅ PASS (零致命隐患)' : '⚠️ FAIL_WITH_RISKS (检出电气语义隐患)';
+  const badge = report.status === 'PASS' ? 'PASS' : 'FAIL (存在隐患)';
 
-  lines.push(`# 🛡️ LCEDA-Guard 原理图跨手册语义审查报告`);
+  lines.push(`# LCEDA-Guard 原理图审查报告`);
   lines.push('');
-  lines.push(`- **工程名称**: \`${report.projectSummary.projectName}\` (\`${report.projectSummary.schematicName}/${report.projectSummary.pageName}\`)`);
-  lines.push(`- **审查结论**: **${badge}** ｜ **健康度评分**: **${report.score} / 100**`);
-  lines.push(`- **嘉立创EDA客户端**: \`${report.edaClientVersion}\` (运行模式: \`${report.edaRunMode}\`)`);
+  lines.push(`- 工程：\`${report.projectSummary.projectName}\` (\`${report.projectSummary.schematicName}/${report.projectSummary.pageName}\`)`);
+  lines.push(`- 结论：**${badge}** ｜ 评分：**${report.score} / 100**`);
+  lines.push(`- EDA 客户端：\`${report.edaClientVersion}\` (\`${report.edaRunMode}\`)`);
   lines.push(
-    `- **语义推理模型**: \`${report.llmProviderUsed ? `${report.llmProviderUsed} (${report.llmModelUsed})` : 'Deterministic Graph Engine (离线确定性模式)'}\``
+    `- 语义模型：\`${report.llmProviderUsed ? `${report.llmProviderUsed} (${report.llmModelUsed})` : '离线规则引擎'}\``
   );
-  lines.push(`- **扫描规模**: 器件 **${report.projectSummary.componentCount}** 个 ｜ 网络 **${report.projectSummary.netCount}** 条`);
-  lines.push(`- **生成时间**: \`${report.timestamp}\``);
+  lines.push(`- 规模：器件 ${report.projectSummary.componentCount} 个，网络 ${report.projectSummary.netCount} 条`);
+  lines.push(`- 时间：\`${report.timestamp}\``);
   lines.push('');
 
-  lines.push(`## 1. 电源树电压自动推导 (Power Tree Inference)`);
+  lines.push(`## 1. 电源树电压推导`);
   lines.push('');
   if (report.projectSummary.inferredPowerRails.length === 0) {
-    lines.push(`> 未识别到显式供电网络。`);
+    lines.push(`未识别到显式供电网络。`);
   } else {
-    lines.push(`| 网络名称 (Net) | 推导标称电压 | 推导依据与传导路径 |`);
+    lines.push(`| 网络 | 推导电压 | 依据 |`);
     lines.push(`| :--- | :--- | :--- |`);
     for (const r of report.projectSummary.inferredPowerRails) {
-      lines.push(`| \`${r.netName}\` | **${r.nominalVoltage}V** | ${r.sourceDescription} |`);
+      lines.push(`| \`${r.netName}\` | ${r.nominalVoltage}V | ${r.sourceDescription} |`);
     }
   }
   lines.push('');
 
-  lines.push(`## 2. 跨手册语义隐患检出明细 (${report.findings.length} 项)`);
+  lines.push(`## 2. 检出问题 (${report.findings.length} 项)`);
   lines.push('');
   if (report.findings.length === 0) {
-    lines.push(`🎉 **恭喜！未检出任何接口协议漏件、耐压越界、信号同名反接或谐振参数异常，达到首板打样安全基线。**`);
+    lines.push(`未检出当前规则集覆盖范围内的电气隐患。`);
   } else {
     for (let i = 0; i < report.findings.length; i++) {
       const f = report.findings[i];
@@ -132,17 +132,17 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
   <div class="container">
     <div class="header">
       <div>
-        <h1>🛡️ LCEDA-Guard 原理图跨手册语义审查报告</h1>
-        <div>工程：<code>${escapeHtml(report.projectSummary.projectName)}</code> ｜ 客户端：<code>${escapeHtml(report.edaClientVersion)} (${escapeHtml(report.edaRunMode)})</code> ｜ 模型：<code>${escapeHtml(report.llmProviderUsed ?? 'Deterministic Graph')}</code></div>
+        <h1>LCEDA-Guard 原理图审查报告</h1>
+        <div>工程：<code>${escapeHtml(report.projectSummary.projectName)}</code> ｜ 客户端：<code>${escapeHtml(report.edaClientVersion)} (${escapeHtml(report.edaRunMode)})</code> ｜ 模型：<code>${escapeHtml(report.llmProviderUsed ?? '离线规则引擎')}</code></div>
       </div>
       <div style="text-align:right">
         <div class="score-ring">${report.score} / 100</div>
-        <div style="color:#94a3b8;font-size:13px">${report.status === 'PASS' ? '✅ 首板安全基线通过' : `⚠️ 检出 ${report.findings.length} 项语义隐患`}</div>
+        <div style="color:#94a3b8;font-size:13px">${report.status === 'PASS' ? 'PASS' : `检出 ${report.findings.length} 项问题`}</div>
       </div>
     </div>
 
     <div class="card">
-      <h2>⚡ 电源树电压自动推导 (Power Tree)</h2>
+      <h2>电源树电压推导</h2>
       <table>
         <thead><tr><th>网络名称</th><th>标称电压</th><th>传导与稳压依据</th></tr></thead>
         <tbody>
@@ -157,10 +157,10 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
     </div>
 
     <div class="card">
-      <h2>🔍 跨手册电气隐患检出明细 (${report.findings.length} 项)</h2>
+      <h2>检出问题 (${report.findings.length} 项)</h2>
       ${
         report.findings.length === 0
-          ? '<p style="color:#4ade80;font-weight:600">🎉 零隐患通过！未发现接口漏件、耐压越界或信号反接风险。</p>'
+          ? '<p style="color:#4ade80;font-weight:600">当前规则集下未发现明显电气隐患。</p>'
           : report.findings
               .map(
                 (f) => `<div class="finding" style="border-left-color:${sevColor(f.severity)}">
@@ -178,7 +178,7 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
     ${
       report.repairSummary
         ? `<div class="card">
-      <h2>🔧 SCH_Source* 自动修复与闭环核验</h2>
+      <h2>SCH_Source 自动修复与校验</h2>
       <p>已自动修复 <strong>${report.repairSummary.appliedCount}</strong> 项 ｜ 画布高亮批注 <strong>${report.repairSummary.annotatedCount}</strong> 处 ｜ 修复后 DRC 违规数：<strong>${report.repairSummary.postRepairDrcViolationCount}</strong> ｜ 源码流校验：<strong>${report.repairSummary.formatValidateOk !== false ? 'PASS' : 'CHECK'}</strong></p>
       <ul>${report.repairSummary.actionsExecuted.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>
       ${
