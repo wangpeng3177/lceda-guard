@@ -179,5 +179,10 @@ export interface AuditReport {
   status: 'PASS' | 'FAIL_WITH_RISKS';
   score: number;
   findings: AuditFinding[];
+  unverifiedComponents?: Array<{
+    designator: string;
+    name: string;
+    reason: string;
+  }>;
   repairSummary?: RepairExecutionSummary;
 }

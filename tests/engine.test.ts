@@ -361,4 +361,58 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
     expect(decap).toBeDefined();
     expect(decap?.repairActions[0]?.kind).toBe('ADD_DECOUPLING_CAP');
   });
+
+  it('enforces datasheet evidence gate and marks unknown ICs as unverified without CRITICAL false positives', async () => {
+    const { filterLlmFindingsByEvidenceGate, collectUnverifiedComponents } = await import('../src/engine/llm-auditor.js');
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u_unk',
+          designator: 'U1',
+          name: 'CUSTOM_ASIC_9999',
+          value: 'CUSTOM_ASIC_9999',
+          x: 400,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: 'VCC', netName: '5V', x: 370, y: 510 },
+            { pinNumber: '2', pinName: 'GND', netName: 'GND', x: 370, y: 490 },
+          ],
+        },
+      ],
+      nets: {
+        '5V': [{ designator: 'U1', primitiveId: 'u_unk', pinNumber: '1', pinName: 'VCC' }],
+        GND: [{ designator: 'U1', primitiveId: 'u_unk', pinNumber: '2', pinName: 'GND' }],
+      },
+    });
+
+    expect(runDeterministicAudit(graph)).toHaveLength(0);
+    const unverified = collectUnverifiedComponents(graph);
+    expect(unverified).toHaveLength(1);
+    expect(unverified[0].designator).toBe('U1');
+
+    // Ungrounded CRITICAL LLM finding without datasheet must be filtered out
+    const filtered = filterLlmFindingsByEvidenceGate(
+      [
+        {
+          id: 'LLM-GUESS-1',
+          category: 'DATASHEET_SEMANTIC_VIOLATION',
+          severity: 'CRITICAL',
+          title: '猜测耐压不足',
+          designators: ['U1'],
+          nets: ['5V'],
+          evidence: '无明确手册依据',
+          datasheetReference: '一般芯片耐压 3.3V',
+          suggestion: '检查手册',
+          detectedBy: 'llm-datasheet',
+          autoFixable: false,
+          repairActions: [],
+        },
+      ],
+      undefined
+    );
+    expect(filtered).toHaveLength(0);
+  });
 });

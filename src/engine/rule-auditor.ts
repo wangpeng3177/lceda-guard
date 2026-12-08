@@ -688,7 +688,7 @@ export function runDeterministicAudit(graph: SchematicGraph): AuditFinding[] {
     // 7B. MCU Supply Rail Decoupling Capacitor Check (10nF ~ 10uF to GND)
     const checkedSupplyNets = new Set<string>();
     for (const pin of comp.pins) {
-      if (!/^(VDD|VCC|VDDA)$/i.test(pin.pinName) || !pin.netName) continue;
+      if (!/^(VDD(?:_\d+)?|VCC|VDDA)$/i.test(pin.pinName) || !pin.netName) continue;
       if (checkedSupplyNets.has(pin.netName)) continue;
       checkedSupplyNets.add(pin.netName);
 

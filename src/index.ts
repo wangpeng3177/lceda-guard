@@ -4,7 +4,7 @@ import { detectEdaClient } from './eda/detector.js';
 import { extractSchematicGraph } from './eda/extractor.js';
 import { executeSchematicRepairs } from './eda/repairer.js';
 import { runDeterministicAudit } from './engine/rule-auditor.js';
-import { runLlmDatasheetAudit } from './engine/llm-auditor.js';
+import { collectUnverifiedComponents, runLlmDatasheetAudit } from './engine/llm-auditor.js';
 import { AuditFinding, AuditReport } from './engine/types.js';
 import { renderHtmlReport, renderMarkdownReport } from './report/reporter.js';
 
@@ -21,15 +21,26 @@ function computeHealthScore(findings: AuditFinding[]): number {
   return Math.max(0, score);
 }
 
-function deduplicateFindings(items: AuditFinding[]): AuditFinding[] {
-  const seen = new Set<string>();
+function mergeFindings(detFindings: AuditFinding[], llmFindings: AuditFinding[]): AuditFinding[] {
+  const seenIds = new Set<string>();
+  const seenBroad = new Set<string>();
   const out: AuditFinding[] = [];
-  for (const f of items) {
-    const sig = `${f.category}:${f.designators.slice().sort().join(',')}:${f.nets.slice().sort().join(',')}`;
-    if (seen.has(sig)) continue;
-    seen.add(sig);
+
+  for (const f of detFindings) {
+    if (seenIds.has(f.id)) continue;
+    seenIds.add(f.id);
+    seenBroad.add(`${f.category}:${f.designators.slice().sort().join(',')}:${f.nets.slice().sort().join(',')}`);
     out.push(f);
   }
+
+  for (const f of llmFindings) {
+    const broad = `${f.category}:${f.designators.slice().sort().join(',')}:${f.nets.slice().sort().join(',')}`;
+    if (seenIds.has(f.id) || seenBroad.has(broad)) continue;
+    seenIds.add(f.id);
+    seenBroad.add(broad);
+    out.push(f);
+  }
+
   return out;
 }
 
@@ -68,7 +79,8 @@ export async function runAuditWorkflow(options: {
     existingFindings: detFindings,
   });
 
-  const mergedFindings = deduplicateFindings([...detFindings, ...llmRes.findings]);
+  const mergedFindings = mergeFindings(detFindings, llmRes.findings);
+  const unverifiedComponents = collectUnverifiedComponents(graph, datasheetText);
 
   let repairSummary: AuditReport['repairSummary'];
   let repairedEsch2Path: string | undefined;
@@ -117,6 +129,7 @@ export async function runAuditWorkflow(options: {
       : 'PASS',
     score: computeHealthScore(mergedFindings),
     findings: mergedFindings,
+    ...(unverifiedComponents.length > 0 ? { unverifiedComponents } : {}),
     repairSummary,
   };
 

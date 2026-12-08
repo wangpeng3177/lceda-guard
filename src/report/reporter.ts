@@ -55,6 +55,17 @@ export function renderMarkdownReport(report: AuditReport, reportDir?: string): s
     }
   }
 
+  if (report.unverifiedComponents && report.unverifiedComponents.length > 0) {
+    lines.push(`## 3. 资料缺失待人工确认器件 (${report.unverifiedComponents.length} 项)`);
+    lines.push('');
+    lines.push(`| 位号 | 型号 | 说明 |`);
+    lines.push(`| :--- | :--- | :--- |`);
+    for (const u of report.unverifiedComponents) {
+      lines.push(`| \`${u.designator}\` | \`${u.name}\` | ${u.reason} |`);
+    }
+    lines.push('');
+  }
+
   if (report.repairSummary) {
     const rs = report.repairSummary;
     lines.push(`## 3. SCH_Source* 自动修复与闭环核验结果`);

@@ -23,9 +23,19 @@ export const SUPPORTED_PROVIDERS: Record<string, ModelProviderConfig> = {
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     requiresApiKey: true,
   },
+  openai: {
+    id: 'openai',
+    displayName: 'OpenAI',
+    apiKeyEnv: 'OPENAI_API_KEY',
+    modelEnv: 'OPENAI_MODEL',
+    baseUrlEnv: 'OPENAI_BASE_URL',
+    defaultModel: 'gpt-4o-mini',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    requiresApiKey: true,
+  },
   codex: {
-    id: 'codex',
-    displayName: 'OpenAI / Codex',
+    id: 'openai',
+    displayName: 'OpenAI',
     apiKeyEnv: 'OPENAI_API_KEY',
     modelEnv: 'OPENAI_MODEL',
     baseUrlEnv: 'OPENAI_BASE_URL',
@@ -230,32 +240,35 @@ export async function runLlmDatasheetAudit(
     const parsed = LlmAuditResponseSchema.parse(JSON.parse(jsonMatch[0]));
     const compMap = new Map(graph.components.map((c) => [c.designator, c]));
 
-    const mapped: AuditFinding[] = parsed.findings.map((f) => {
-      const firstComp = compMap.get(f.designators[0] ?? '');
-      return {
-        id: f.id,
-        category: 'DATASHEET_SEMANTIC_VIOLATION',
-        severity: f.severity,
-        title: f.title,
-        designators: f.designators,
-        nets: f.nets,
-        evidence: f.evidence,
-        datasheetReference: f.datasheetReference,
-        suggestion: f.suggestion,
-        detectedBy: 'llm-datasheet',
-        autoFixable: false,
-        repairActions: [],
-        annotationBox: firstComp
-          ? {
-              x: firstComp.x - 55,
-              y: firstComp.y - 45,
-              width: 110,
-              height: 90,
-              label: `[${f.severity}] ${f.designators.join(',')}: 手册约束告警`,
-            }
-          : undefined,
-      };
-    });
+    const mapped = filterLlmFindingsByEvidenceGate(
+      parsed.findings.map((f) => {
+        const firstComp = compMap.get(f.designators[0] ?? '');
+        return {
+          id: f.id,
+          category: 'DATASHEET_SEMANTIC_VIOLATION' as const,
+          severity: f.severity,
+          title: f.title,
+          designators: f.designators,
+          nets: f.nets,
+          evidence: f.evidence,
+          datasheetReference: f.datasheetReference,
+          suggestion: f.suggestion,
+          detectedBy: 'llm-datasheet' as const,
+          autoFixable: false,
+          repairActions: [],
+          annotationBox: firstComp
+            ? {
+                x: firstComp.x - 55,
+                y: firstComp.y - 45,
+                width: 110,
+                height: 90,
+                label: `[${f.severity}] ${f.designators.join(',')}: 手册约束告警`,
+              }
+            : undefined,
+        };
+      }),
+      options.datasheetText
+    );
 
     return {
       providerUsed: resolved.config.id,
@@ -360,5 +373,62 @@ export function evaluateDatasheetConstraintsDeterministically(
     }
   }
 
+  return out;
+}
+
+const KNOWN_VERIFIED_IC_PATTERNS = [
+  /ME6211|XC6206|RT9013|AMS1117|HT7333/i,
+  /CH32|STM32|GD32|ESP32|RP2040|NRF52|ATMEGA/i,
+  /TP4056|TC4056|NE555|LM555|TLC555/i,
+  /SSD1306|AHT20|SHT30|BMP280|MPU6050|CH340|CP2102/i,
+  /SY8089|MT3608|TLV62569|MP1584|MP2359|TPS5430|LM2596|XL4015|LM317/i,
+];
+
+/**
+ * Enforces the datasheet evidence threshold on LLM findings:
+ * rejects findings without concrete datasheet/limit citations or ungrounded CRITICAL claims when no datasheet is supplied.
+ */
+export function filterLlmFindingsByEvidenceGate(
+  findings: AuditFinding[],
+  datasheetText?: string
+): AuditFinding[] {
+  const hasExternalDs = Boolean(datasheetText && datasheetText.trim().length >= 20);
+  return findings.filter((f) => {
+    const ref = (f.datasheetReference ?? '').trim();
+    if (ref.length < 12) return false;
+    const hasConcreteEvidence = /\d+(?:\.\d+)?\s*(?:V|mV|mA|A|kΩ|Ω|pF|nF|uF)|EN|BOOT|RST|SDA|SCL|CC1|CC2/i.test(ref);
+    if (!hasConcreteEvidence) return false;
+    if (!hasExternalDs && f.severity === 'CRITICAL') return false;
+    return true;
+  });
+}
+
+/**
+ * Lists active ICs that lack both built-in verified specs and external datasheet coverage,
+ * preventing silent hallucination and informing the engineer which parts still need manual review.
+ */
+export function collectUnverifiedComponents(
+  graph: SchematicGraph,
+  datasheetText?: string
+): Array<{ designator: string; name: string; reason: string }> {
+  const dsUpper = (datasheetText ?? '').toUpperCase();
+  const out: Array<{ designator: string; name: string; reason: string }> = [];
+
+  for (const comp of graph.components) {
+    if (!/^U\d+$/i.test(comp.designator)) continue;
+    const label = `${comp.value} ${comp.name} ${comp.manufacturerPart ?? ''}`;
+    const inBuiltIn = KNOWN_VERIFIED_IC_PATTERNS.some((p) => p.test(label));
+    const hasExplicitProp = Boolean(comp.properties['MaxVoltage'] || comp.properties['MaxVin']);
+    const partToken = (comp.manufacturerPart || comp.name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const inExternalDs = Boolean(partToken.length >= 4 && dsUpper.includes(partToken.slice(0, 6)));
+
+    if (!inBuiltIn && !hasExplicitProp && !inExternalDs) {
+      out.push({
+        designator: comp.designator,
+        name: comp.manufacturerPart || comp.name || comp.value,
+        reason: '未命中内置核对参数表且未挂载对应 Datasheet，已跳过耐压与电气极限推断，待人工确认。',
+      });
+    }
+  }
   return out;
 }
