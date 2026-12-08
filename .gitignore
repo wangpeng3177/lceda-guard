@@ -7,3 +7,4 @@ artifacts/
 .tmp-invoke/
 .DS_Store
 Thumbs.db
+docs/PROPOSAL_RESUBMISSION.md

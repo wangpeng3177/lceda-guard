@@ -11,7 +11,7 @@
 | 编号 | 目标描述 | 对应代码 | 验收方式 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
 | G1 | 通过 `lceda-pro` CLI 读取 `.eprj3`/`.esch2` 器件引脚几何与网表，跨磁珠/0Ω电阻/LDO 推导电源树电压 | `src/eda/detector.ts`, `src/eda/extractor.ts`, `src/engine/power-tree.ts` | `npm test` + `npm run verify:acceptance` | 已完成 |
-| G2 | 确定性图论规则覆盖 Type-C CC、I2C 上拉、电源树耐压降额、反馈分压电压、UART 同名反接、晶振容值、MCU BOOT/NRST 悬空与退耦电容，并支持外挂 Datasheet 约束 | `src/engine/rule-auditor.ts`, `src/engine/llm-auditor.ts` | `npm test` (6/6) + `verify:acceptance` (Case-01~05) | 已完成 |
+| G2 | 确定性图论规则覆盖 Type-C CC、I2C 上拉、电源树耐压降额、反馈分压电压、UART 同名反接、晶振容值、MCU BOOT/NRST 悬空与退耦电容，并支持外挂 Datasheet 证据门槛 | `src/engine/rule-auditor.ts`, `src/engine/llm-auditor.ts` | `npm test` (7/7) + `verify:acceptance` (Case-01~07) | 已完成 |
 | G3 | 调用 `SCH_Source*` 写入画布标注框并自动修复确定性缺陷，严格等待 `waitForPersistReady` 与 `waitForAllDocsConsistent`，复核 `SCH_Drc` 与 `format validate` | `src/eda/repairer.ts`, `src/eda/session.ts` | `npm run verify:acceptance` | 已完成 |
 | G4 | 输出修复前后原理图 PNG 截图及 Markdown / HTML / JSON 审查报告 | `src/report/reporter.ts` | `npx tsx src/cli.ts fix examples/case-01-typec-ldo -o artifacts/case-01` | 已完成 |
 | G5 | 多厂商大模型统一适配与联网实测记录 | `src/engine/llm-auditor.ts`, `scripts/bench-models.ts` | `npm run bench:models` | 代码就绪，联网实测待 API Key |
@@ -27,6 +27,8 @@
 | Case-03 | 正常 | AHT20 传感器 I2C_SDA / I2C_SCL 缺上拉电阻 | PASS（自动补 2 颗 4.7kΩ，复审 100/100） |
 | Case-04 | 正常 | SY8089 外挂 Datasheet 核查 IN=12V 超压与 EN 悬空 | PASS（检出 2 项并生成 2 处画布批注） |
 | Case-05 | 防误报 | 合规 Type-C + TP4056 + NE555 呼吸灯板 | PASS（100/100，0 误报） |
+| Case-06 | 正常 | SY8089 分压算错（6.6V 对 3V3）+ STM32 NRST/BOOT0 悬空 + VDD 缺退耦 | PASS（检出 4 项，自动修复后复审 100/100） |
+| Case-07 | 缺资料负例 | 未知型号 IC（MYSTERY_ASIC_9000）无 Datasheet 输入 | PASS（0 误报，列入待人工确认器件 1 个） |
 | Edge-01 | 异常 | 路径不存在或非 `.eprj3`/`.esch2` 文件 | PASS（返回 `TARGET_NOT_FOUND` / `UNSUPPORTED_FILE_TYPE`） |
 | Edge-02 | 环境 | 嘉立创EDA客户端探测与版本门禁 (`>=4.1.70`) | PASS（识别 `v4.1.126` 及运行模式） |
 | Edge-03 | 降级 | 无模型 Key 离线降级与原工程文件 SHA-256 零改动 | PASS |

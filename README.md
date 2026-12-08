@@ -30,7 +30,7 @@
   ├─> src/eda/session.ts      独立 --headless true 会话封装，退出自动 --destroy，不碰用户窗口
   ├─> src/eda/extractor.ts    解析 .esch2 源数据与引脚几何，配合 src/engine/power-tree.ts 推导供电轨
   ├─> src/engine/rule-auditor.ts   8 类确定性电路拓扑与参数规则
-  ├─> src/engine/llm-auditor.ts    多厂商 OpenAI 兼容接口封装（未配 Key 时自动降级离线运行）
+  ├─> src/engine/llm-auditor.ts    多厂商 OpenAI 兼容接口 + Datasheet 证据门槛（缺资料不误报，列为待确认）
   ├─> src/eda/repairer.ts     调用 SCH_Source* 补件/改属性/改标签/画框，等待落盘与画布一致后过检 DRC
   └─> src/report/reporter.ts  导出 Markdown / HTML / JSON 报告及修复前后 PNG 截图
 ```
@@ -83,7 +83,7 @@ npx tsx src/cli.ts fix examples/case-04-datasheet-margin \
 # 4. 跑单元测试（不依赖打开 EDA 客户端）
 npm test
 
-# 5. 跑全量 8 组验收测试（需打开嘉立创EDA专业版）
+# 5. 跑全量 10 组验收测试（需打开嘉立创EDA专业版）
 npm run verify:acceptance
 ```
 
@@ -91,7 +91,7 @@ npm run verify:acceptance
 
 ## 内置测试案例（`examples/`）
 
-仓库自带 5 组由嘉立创EDA专业版 `v4.1.126` 导出的 `.eprj3` 工程，均已通过 `lceda-pro format validate`：
+仓库自带 7 组由嘉立创EDA专业版 `v4.1.126` 导出的 `.eprj3` 工程，均已通过 `lceda-pro format validate`：
 
 | 案例目录 | 场景说明 | 复现命令 | 预期结果 |
 | :--- | :--- | :--- | :--- |
@@ -99,7 +99,9 @@ npm run verify:acceptance
 | `examples/case-02-mcu-uart-xtal` | 两颗串口芯片 `TXD-TXD`/`RXD-RXD` 同名直连 + `8MHz` 晶振负载电容误填 `22uF` | `npx tsx src/cli.ts fix examples/case-02-mcu-uart-xtal -o artifacts/case-02` | 检出 2 项问题；自动对调 `UART_TX`/`UART_RX` 标签并将电容改为 `22pF`；复审评分 `100/100` |
 | `examples/case-03-i2c-open-drain` | `AHT20` 传感器 `I2C_SDA`/`I2C_SCL` 缺上拉电阻 | `npx tsx src/cli.ts fix examples/case-03-i2c-open-drain -o artifacts/case-03` | 检出 2 条总线缺上拉；自动补 2 颗 `4.7kΩ` 上拉至 `3V3`；复审评分 `100/100` |
 | `examples/case-04-datasheet-margin` | `SY8089` 的 `IN` 脚接 `12V`（手册上限 `6.0V`）且 `EN` 脚悬空 | `npx tsx src/cli.ts fix examples/case-04-datasheet-margin -d examples/case-04-datasheet-margin/SY8089_Datasheet_Excerpt.md -o artifacts/case-04` | 检出 2 项跨手册违规，输出手册条款依据并在画布写标注框 |
-| `examples/case-05-golden-555-typec` | 合规的 Type-C 锂电充电 555 呼吸灯板（反例基准，检查防误报） | `npx tsx src/cli.ts audit examples/case-05-golden-555-typec -o artifacts/case-05` | 返回 `PASS`，`100/100`，检出问题数为 `0` |
+| `examples/case-05-golden-555-typec` | 合规的 Type-C 锂电充电 555 呼吸灯板（正常基准，查防误报） | `npx tsx src/cli.ts audit examples/case-05-golden-555-typec -o artifacts/case-05` | 返回 `PASS`，`100/100`，检出问题数为 `0` |
+| `examples/case-06-mcu-boot-fb-decap` | `SY8089` 分压算错（输出 `6.6V` 对标称 `3V3`）+ `STM32` 的 `NRST`/`BOOT0` 悬空 + `VDD` 缺退耦电容 | `npx tsx src/cli.ts fix examples/case-06-mcu-boot-fb-decap -o artifacts/case-06` | 检出 4 项问题；自动改反馈电阻至 `45.0kΩ`、补 `NRST` 上拉 / `BOOT0` 下拉及 `100nF` 退耦；复审评分 `100/100` |
+| `examples/case-07-missing-datasheet-neg` | 未知型号 IC（`MYSTERY_ASIC_9000`）未挂载 Datasheet（资料缺失负例） | `npx tsx src/cli.ts audit examples/case-07-missing-datasheet-neg -o artifacts/case-07` | 不凭猜测报违规（误报数为 `0`），在报告 `unverifiedComponents` 中列出该器件待人工确认 |
 
 详细验收记录见 [ACCEPTANCE_TABLE.md](./ACCEPTANCE_TABLE.md)。
 
@@ -107,7 +109,7 @@ npm run verify:acceptance
 
 ## 模型配置与 MCP / Skill 接入
 
-复制 `.env.example` 为 `.env`，填入对应厂商 API Key 后运行 `npm run bench:models` 可批量验证多厂商兼容性（目前代码已适配 DeepSeek、OpenAI/Codex、Google Gemini、字节豆包、通义千问、智谱 GLM 及本地 Ollama；不填 Key 时离线规则引擎照常工作）。
+复制 `.env.example` 为 `.env`，填入对应厂商 API Key 后运行 `npm run bench:models` 可批量验证多厂商兼容性（目前代码已适配 DeepSeek、OpenAI、Google Gemini、字节豆包、通义千问、智谱 GLM 及本地 Ollama；不填 Key 时离线规则引擎照常工作）。
 
 作为 stdio MCP Server 接入（Claude Code / Antigravity / Trae 等）：
 

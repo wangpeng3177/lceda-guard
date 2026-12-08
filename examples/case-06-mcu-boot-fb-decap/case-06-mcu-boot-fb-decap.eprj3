@@ -1,0 +1,14 @@
+{
+  "format": "eprj3",
+  "name": "case-06-mcu-boot-fb-decap",
+  "friendlyName": "Case06 Feedback Divider and MCU Boot Decoupling",
+  "createdWith": "4.1.126.e878aa07",
+  "schematics": [
+    {
+      "name": "Schematic1",
+      "pages": [
+        "sch/Schematic1/P1.esch2"
+      ]
+    }
+  ]
+}

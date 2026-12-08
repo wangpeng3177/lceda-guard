@@ -23,7 +23,7 @@ async function main() {
   const artifactsRoot = path.resolve('artifacts', 'acceptance');
   mkdirSync(artifactsRoot, { recursive: true });
 
-  console.log('=== LCEDA-Guard 全量立项目标自动化验收 (5 组正常工程 + 3 组异常容错) ===\n');
+  console.log('=== LCEDA-Guard 全量验收 (7 组硬件工程 + 3 组异常容错) ===\n');
 
   // 1. Case-01: Type-C CC + 12V LDO/Cap Over-voltage -> Audit + Auto-Fix + Re-audit
   {
@@ -188,6 +188,71 @@ async function main() {
       },
     });
     console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-05 | 黄金基准板健康分 ${auditRun.report.score}/100 (误报数: ${auditRun.report.findings.length})`);
+  }
+
+  // 6. Case-06: Feedback Divider Mismatch + MCU BOOT0/NRST Floating + Missing Decoupling Cap
+  {
+    const target = path.resolve('examples/case-06-mcu-boot-fb-decap');
+    const outDir = path.join(artifactsRoot, 'case-06');
+    const fixRun = await runAuditWorkflow({
+      targetPath: target,
+      outputDir: outDir,
+      performFix: true,
+    });
+    const reAudit = await runAuditWorkflow({
+      targetPath: fixResPath(fixRun.repairedEsch2Path!),
+      preferLiveCli: false,
+      performFix: false,
+    });
+    const hasFb = fixRun.report.findings.some((f) => f.category === 'FEEDBACK_DIVIDER_MISMATCH');
+    const hasBoot = fixRun.report.findings.some((f) => f.category === 'MCU_BOOT_RESET_FLOATING');
+    const hasDecap = fixRun.report.findings.some((f) => f.category === 'IC_DECOUPLING_MISSING');
+    const ok =
+      hasFb &&
+      hasBoot &&
+      hasDecap &&
+      fixRun.report.repairSummary?.formatValidateOk === true &&
+      reAudit.report.findings.length === 0;
+
+    results.push({
+      id: 'Case-06',
+      type: 'normal',
+      description: 'SY8089 分压反馈算错 + STM32 BOOT0/NRST 悬空与缺退耦电容闭环修复',
+      passed: ok,
+      details: {
+        initialFindings: fixRun.report.findings.map((f) => f.id),
+        appliedFixes: fixRun.report.repairSummary?.appliedCount,
+        postFixScore: reAudit.report.score,
+        remainingFindingsAfterFix: reAudit.report.findings.map((f) => f.id),
+      },
+    });
+    console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-06 | 初始检出 ${fixRun.report.findings.length} 项 -> 修复后健康分 ${reAudit.report.score}/100`);
+  }
+
+  // 7. Case-07: Missing Datasheet Negative Case (unfamiliar IC, no datasheet -> 0 CRITICAL false positives)
+  {
+    const target = path.resolve('examples/case-07-missing-datasheet-neg');
+    const outDir = path.join(artifactsRoot, 'case-07');
+    const auditRun = await runAuditWorkflow({
+      targetPath: target,
+      outputDir: outDir,
+      performFix: false,
+    });
+    const criticalCount = auditRun.report.findings.filter((f) => f.severity === 'CRITICAL').length;
+    const hasUnverified = (auditRun.report.unverifiedComponents?.length ?? 0) >= 1;
+    const ok = criticalCount === 0 && auditRun.report.findings.length === 0 && hasUnverified;
+
+    results.push({
+      id: 'Case-07',
+      type: 'edge',
+      description: '资料缺失负例：未知型号 IC 且无外挂 Datasheet 不误报并输出待确认列表',
+      passed: ok,
+      details: {
+        findingsCount: auditRun.report.findings.length,
+        unverifiedComponents: auditRun.report.unverifiedComponents,
+      },
+    });
+    console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-07 | 缺资料负例误报数 ${auditRun.report.findings.length}，待人工确认器件 ${auditRun.report.unverifiedComponents?.length ?? 0} 个`);
   }
 
   // 6. Edge-01: Invalid / Missing File Intercept

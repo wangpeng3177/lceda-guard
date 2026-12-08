@@ -17,7 +17,11 @@ async function main() {
     throw new Error('请先打开嘉立创EDA专业版桌面客户端 (v4.1.70+) 后再运行基准工程生成脚本。');
   }
 
-  console.log(`[build:benchmarks] 使用客户端 ${client.version} (${client.runMode}) 无头构建 5 组真实 .eprj3 硬件工程...`);
+  const onlyArg = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
+  const onlySet = onlyArg ? new Set(onlyArg.split(',').map((s) => s.trim())) : null;
+  const shouldBuild = (slug: string) => !onlySet || onlySet.has(slug);
+
+  console.log(`[build:benchmarks] 使用客户端 ${client.version} (${client.runMode}) 无头构建真实 .eprj3 硬件工程...`);
   const sessionMgr = new EdaCliSessionManager(client);
 
   const builtBoards = await sessionMgr.withIsolatedSession({ headless: true }, async (sid) => {
@@ -78,8 +82,9 @@ async function main() {
       "  return pins.find(p => regex.test(String(p.pinName || '')) || regex.test(String(p.pinNumber || '')));",
       "}",
       "async function buildBoard(slug, title, builderFn) {",
-      "  const projName = slug + '-' + Date.now();",
-      "  const uuid = await eda.dmt_Project.createProject(title, projName, undefined, undefined, title);",
+      "  const ts = Date.now();",
+      "  const projName = slug + '-' + ts;",
+      "  const uuid = await eda.dmt_Project.createProject(title + ' ' + ts, projName, undefined, undefined, title);",
       "  if (!uuid) throw new Error('创建工程失败: ' + slug);",
       "  try {",
       "    await new Promise(r => setTimeout(r, 1100));",
@@ -111,9 +116,11 @@ async function main() {
       "}",
       "",
       "const results = [];",
+      "const ONLY = __CLI__.args.onlyList;",
+      "const want = (slug) => !ONLY || ONLY.length === 0 || ONLY.includes(slug);",
       "",
       "// Case-01: Type-C Sink missing CC1/CC2 5.1k + 12V via FB1 into 6V ME6211 LDO & 6.3V Cap",
-      "results.push(await buildBoard('case-01-typec-ldo', 'Case01 TypeC CC and 12V LDO Margin', async (ctx) => {",
+      "if (want('case-01-typec-ldo')) results.push(await buildBoard('case-01-typec-ldo', 'Case01 TypeC CC and 12V LDO Margin', async (ctx) => {",
       "  const usb1 = await placeDev(ctx, 'TYPE-C-31-M-12', 'USB1', 240, 480, 0);",
       "  const vbusPins = usb1.pins.filter(p => /^VBUS/i.test(p.pinName));",
       "  const gndPins = usb1.pins.filter(p => /^GND/i.test(p.pinName));",
@@ -144,7 +151,7 @@ async function main() {
       "}));",
       "",
       "// Case-02: MCU + CH340N UART TX-TX crossover + 8MHz Crystal 22uF capacitor typo",
-      "results.push(await buildBoard('case-02-mcu-uart-xtal', 'Case02 MCU UART Swap and Crystal Cap', async (ctx) => {",
+      "if (want('case-02-mcu-uart-xtal')) results.push(await buildBoard('case-02-mcu-uart-xtal', 'Case02 MCU UART Swap and Crystal Cap', async (ctx) => {",
       "  const u1 = await placeDev(ctx, 'CH340N', 'U1', 300, 520, 0);",
       "  const u2 = await placeDev(ctx, 'CH340N', 'U2', 640, 520, 0);",
       "  for (const u of [u1, u2]) {",
@@ -170,7 +177,7 @@ async function main() {
       "}));",
       "",
       "// Case-03: Dual AHT20 I2C Sensors missing SDA/SCL pull-up resistors",
-      "results.push(await buildBoard('case-03-i2c-open-drain', 'Case03 I2C Bus Missing Pullups', async (ctx) => {",
+      "if (want('case-03-i2c-open-drain')) results.push(await buildBoard('case-03-i2c-open-drain', 'Case03 I2C Bus Missing Pullups', async (ctx) => {",
       "  const u1 = await placeDev(ctx, 'AHT20', 'U1', 320, 500, 0);",
       "  const u2 = await placeDev(ctx, 'AHT20', 'U2', 680, 500, 0);",
       "  for (const u of [u1, u2]) {",
@@ -186,7 +193,7 @@ async function main() {
       "}));",
       "",
       "// Case-04: SY8089 Buck with IN=12V (>6V datasheet limit) and floating EN pin",
-      "results.push(await buildBoard('case-04-datasheet-margin', 'Case04 SY8089 Datasheet Margin Violation', async (ctx) => {",
+      "if (want('case-04-datasheet-margin')) results.push(await buildBoard('case-04-datasheet-margin', 'Case04 SY8089 Datasheet Margin Violation', async (ctx) => {",
       "  const u1 = await placeDev(ctx, 'SY8089AAAC', 'U1', 460, 500, 0);",
       "  const inPin = findPin(u1.pins, /^(IN|VIN|4)$/i);",
       "  const gndPin = findPin(u1.pins, /^(GND|2)$/i);",
@@ -206,7 +213,7 @@ async function main() {
       "}));",
       "",
       "// Case-05: Golden Compliant Type-C + TP4056 Li-Ion Charger + NE555 Breathing LED Board (0 Bugs!)",
-      "results.push(await buildBoard('case-05-golden-555-typec', 'Case05 Golden TypeC TP4056 555 Breathing LED', async (ctx) => {",
+      "if (want('case-05-golden-555-typec')) results.push(await buildBoard('case-05-golden-555-typec', 'Case05 Golden TypeC TP4056 555 Breathing LED', async (ctx) => {",
       "  const usb1 = await placeDev(ctx, 'TYPE-C-31-M-12', 'USB1', 200, 500, 0);",
       "  const vbus = usb1.pins.find(p => /^VBUS/i.test(p.pinName));",
       "  const ugnd = usb1.pins.find(p => /^GND/i.test(p.pinName));",
@@ -262,10 +269,55 @@ async function main() {
       "  await wirePinNet(ctx, led1.pins[1], 'GND');",
       "}));",
       "",
+      "// Case-06: SY8089 wrong feedback divider (6.6V on 3V3 rail) + STM32 floating BOOT0/NRST & missing decoupling cap",
+      "if (want('case-06-mcu-boot-fb-decap')) results.push(await buildBoard('case-06-mcu-boot-fb-decap', 'Case06 Feedback Divider and MCU Boot Decoupling', async (ctx) => {",
+      "  const u1 = await placeDev(ctx, 'SY8089AAAC', 'U1', 260, 520, 0);",
+      "  const inPin = findPin(u1.pins, /^(IN|VIN|4)$/i);",
+      "  const enPin = findPin(u1.pins, /^(EN|1)$/i);",
+      "  const gndPin = findPin(u1.pins, /^(GND|2)$/i);",
+      "  const lxPin = findPin(u1.pins, /^(LX|SW|3)$/i);",
+      "  const fbPin = findPin(u1.pins, /^(FB|5)$/i);",
+      "  if (inPin) await wirePinNet(ctx, inPin, '5V');",
+      "  if (enPin) await wirePinNet(ctx, enPin, '5V');",
+      "  if (gndPin) await wirePinNet(ctx, gndPin, 'GND');",
+      "  if (lxPin) await wirePinNet(ctx, lxPin, 'SW_NODE');",
+      "  if (fbPin) await wirePinNet(ctx, fbPin, 'FB_NODE');",
+      "",
+      "  // Wrong R_top=100k, R_bot=10k -> 0.6 * (1 + 10) = 6.6V on 3V3 rail!",
+      "  const r1 = await placeDev(ctx, '0603WAF1003T5E', 'R1', 460, 580, 90);",
+      "  await wirePinNet(ctx, r1.pins.find(p => p.y >= 580) || r1.pins[0], '3V3');",
+      "  await wirePinNet(ctx, r1.pins.find(p => p.y < 580) || r1.pins[1], 'FB_NODE');",
+      "",
+      "  const r2 = await placeDev(ctx, '0603WAF1002T5E', 'R2', 460, 420, 90);",
+      "  await wirePinNet(ctx, r2.pins.find(p => p.y >= 420) || r2.pins[0], 'FB_NODE');",
+      "  await wirePinNet(ctx, r2.pins.find(p => p.y < 420) || r2.pins[1], 'GND');",
+      "",
+      "  // STM32F103C8T6 with BOOT0 & NRST floating, and no 100nF cap on 3V3",
+      "  const u2 = await placeDev(ctx, 'STM32F103C8T6', 'U2', 820, 500, 0);",
+      "  const vdd = findPin(u2.pins, /^VDD(_\\d+)?$/i);",
+      "  const vss = findPin(u2.pins, /^VSS(_\\d+)?$/i);",
+      "  if (vdd) await wirePinNet(ctx, vdd, '3V3');",
+      "  if (vss) await wirePinNet(ctx, vss, 'GND');",
+      "}));",
+      "",
+      "// Case-07: Negative test with unfamiliar IC (MAX485ESA) and NO attached datasheet -> 0 CRITICAL false positives",
+      "if (want('case-07-missing-datasheet-neg')) results.push(await buildBoard('case-07-missing-datasheet-neg', 'Case07 Missing Datasheet Negative Test', async (ctx) => {",
+      "  const u1 = await placeDev(ctx, 'MAX485ESA', 'U1', 460, 500, 0);",
+      "  const vcc = findPin(u1.pins, /^(VCC|8)$/i);",
+      "  const gnd = findPin(u1.pins, /^(GND|5)$/i);",
+      "  if (vcc) await wirePinNet(ctx, vcc, '5V');",
+      "  if (gnd) await wirePinNet(ctx, gnd, 'GND');",
+      "}));",
+      "",
       "return results;",
     ].join('\n');
 
-    return await sessionMgr.invokeCode<BuiltBoardArtifact[]>(sid, code, {}, 240000);
+    return await sessionMgr.invokeCode<BuiltBoardArtifact[]>(
+      sid,
+      code,
+      { onlyList: onlySet ? Array.from(onlySet) : [] },
+      240000
+    );
   });
 
   for (const b of builtBoards) {
@@ -306,10 +358,10 @@ async function main() {
     if (!fmtVal.ok) {
       throw new Error(`${b.slug} format validate 校验未通过: ${JSON.stringify(fmtVal.problems)}`);
     }
-    console.log(`  ✅ 已生成并通过 format validate: examples/${b.slug} (源码大小: ${esch2Text.length} bytes)`);
+    console.log(`  [OK] 已生成并通过 format validate: examples/${b.slug} (源码大小: ${esch2Text.length} bytes)`);
   }
 
-  console.log('\n🎉 5 组真实硬件工程测试案例已全部构建完毕！');
+  console.log(`\n全部 ${builtBoards.length} 组测试工程构建完成。`);
 }
 
 main().catch((err) => {

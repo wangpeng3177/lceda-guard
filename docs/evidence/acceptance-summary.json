@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-05T08:37:32.646Z",
-  "totalCases": 8,
-  "passedCases": 8,
+  "generatedAt": "2026-12-08T00:09:17.882Z",
+  "totalCases": 10,
+  "passedCases": 10,
   "weightedCompletionRatePercent": 100,
   "meetsOfficial80PercentGate": true,
   "results": [
@@ -96,6 +96,39 @@
             "netName": "VBAT",
             "nominalVoltage": 4.2,
             "sourceDescription": "单节锂电池供电网络 (VBAT, 满电 4.2V)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "Case-06",
+      "type": "normal",
+      "description": "SY8089 分压反馈算错 + STM32 BOOT0/NRST 悬空与缺退耦电容闭环修复",
+      "passed": true,
+      "details": {
+        "initialFindings": [
+          "FB-DIV-U1",
+          "MCU-PIN-U2-NRST",
+          "MCU-PIN-U2-BOOT0",
+          "DECAP-U2-3V3"
+        ],
+        "appliedFixes": 4,
+        "postFixScore": 100,
+        "remainingFindingsAfterFix": []
+      }
+    },
+    {
+      "id": "Case-07",
+      "type": "edge",
+      "description": "资料缺失负例：未知型号 IC 且无外挂 Datasheet 不误报并输出待确认列表",
+      "passed": true,
+      "details": {
+        "findingsCount": 0,
+        "unverifiedComponents": [
+          {
+            "designator": "U1",
+            "name": "MAX485ESA",
+            "reason": "未命中内置核对参数表且未挂载对应 Datasheet，已跳过耐压与电气极限推断，待人工确认。"
           }
         ]
       }
