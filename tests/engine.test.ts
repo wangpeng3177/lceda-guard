@@ -415,4 +415,86 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
     );
     expect(filtered).toHaveLength(0);
   });
+
+  it('catches insufficient LDO dropout margin (3.5V/VBAT -> AMS1117-3.3, 5V -> LM7805) without false positives on 5V -> AMS1117-3.3', () => {
+    const badGraph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u_ldo1',
+          designator: 'U1',
+          name: 'AMS1117-3.3',
+          value: 'AMS1117-3.3',
+          x: 300,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '3', pinName: 'VIN', netName: '3.5V', x: 260, y: 500 },
+            { pinNumber: '2', pinName: 'VOUT', netName: '3V3', x: 340, y: 500 },
+            { pinNumber: '1', pinName: 'GND', netName: 'GND', x: 300, y: 460 },
+          ],
+        },
+        {
+          primitiveId: 'u_ldo2',
+          designator: 'U2',
+          name: 'LM7805',
+          value: 'LM7805',
+          x: 500,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: 'IN', netName: '5V', x: 460, y: 500 },
+            { pinNumber: '3', pinName: 'OUT', netName: 'VCC_5V', x: 540, y: 500 },
+            { pinNumber: '2', pinName: 'GND', netName: 'GND', x: 500, y: 460 },
+          ],
+        },
+      ],
+      nets: {
+        '3.5V': [{ designator: 'U1', primitiveId: 'u_ldo1', pinNumber: '3', pinName: 'VIN' }],
+        '3V3': [{ designator: 'U1', primitiveId: 'u_ldo1', pinNumber: '2', pinName: 'VOUT' }],
+        '5V': [{ designator: 'U2', primitiveId: 'u_ldo2', pinNumber: '1', pinName: 'IN' }],
+        VCC_5V: [{ designator: 'U2', primitiveId: 'u_ldo2', pinNumber: '3', pinName: 'OUT' }],
+        GND: [
+          { designator: 'U1', primitiveId: 'u_ldo1', pinNumber: '1', pinName: 'GND' },
+          { designator: 'U2', primitiveId: 'u_ldo2', pinNumber: '2', pinName: 'GND' },
+        ],
+      },
+    });
+
+    const badFindings = runDeterministicAudit(badGraph);
+    const dropoutFindings = badFindings.filter((f) => f.category === 'LDO_DROPOUT_UNDERVOLTAGE');
+    expect(dropoutFindings).toHaveLength(2);
+    expect(dropoutFindings.every((f) => f.repairActions[0]?.kind === 'ANNOTATE_ONLY')).toBe(true);
+
+    // 5V -> AMS1117-3.3 has 1.7V headroom (>= 1.1V dropout) and must not trigger
+    const okGraph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u_ok',
+          designator: 'U1',
+          name: 'AMS1117-3.3',
+          value: 'AMS1117-3.3',
+          x: 300,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '3', pinName: 'VIN', netName: '5V', x: 260, y: 500 },
+            { pinNumber: '2', pinName: 'VOUT', netName: '3V3', x: 340, y: 500 },
+            { pinNumber: '1', pinName: 'GND', netName: 'GND', x: 300, y: 460 },
+          ],
+        },
+      ],
+      nets: {
+        '5V': [{ designator: 'U1', primitiveId: 'u_ok', pinNumber: '3', pinName: 'VIN' }],
+        '3V3': [{ designator: 'U1', primitiveId: 'u_ok', pinNumber: '2', pinName: 'VOUT' }],
+        GND: [{ designator: 'U1', primitiveId: 'u_ok', pinNumber: '1', pinName: 'GND' }],
+      },
+    });
+    expect(runDeterministicAudit(okGraph)).toHaveLength(0);
+  });
 });

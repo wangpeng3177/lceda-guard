@@ -317,20 +317,35 @@ export function runDeterministicAudit(graph: SchematicGraph): AuditFinding[] {
         vinRail.nominalVoltage > 0 &&
         vinRail.nominalVoltage < regSpec.fixedVout + regSpec.minDropout
       ) {
+        const minReq = regSpec.fixedVout + regSpec.minDropout;
+        const box = buildAnnotationBox(
+          comp,
+          `[ERROR] ${comp.designator} 压差不足 (${vinRail.nominalVoltage}V<${minReq.toFixed(1)}V)`
+        );
         findings.push({
           id: `DROPOUT-${comp.designator}`,
           category: 'LDO_DROPOUT_UNDERVOLTAGE',
           severity: 'ERROR',
-          title: `${comp.designator} 输入压差不足 (VIN=${vinRail.nominalVoltage}V, 需求 ≥ ${(regSpec.fixedVout + regSpec.minDropout).toFixed(2)}V)`,
+          title: `${comp.designator} (${comp.value || comp.name}) 输入压差不足 (VIN=${vinRail.nominalVoltage}V, 需 ≥ ${minReq.toFixed(2)}V)`,
           designators: [comp.designator],
           nets: [vinRail.netName, voutPin?.netName ?? ''].filter(Boolean),
-          evidence: `${comp.designator} 标称输出 ${regSpec.fixedVout}V 且最小压差约 ${regSpec.minDropout}V，但当前输入轨 ${vinRail.netName} 仅为 ${vinRail.nominalVoltage}V，无法正常稳压输出。`,
+          evidence: `${comp.designator} 标称输出 ${regSpec.fixedVout}V、典型最小压差 ${regSpec.minDropout}V，但输入网络 ${vinRail.netName} 仅 ${vinRail.nominalVoltage}V (${vinRail.sourceDescription})，无法维持稳压输出。`,
           datasheetReference: regSpec.datasheet,
-          suggestion: '改用低压差 LDO 或提高前级供电电压。',
+          suggestion: `将前级供电提高至 ≥ ${minReq.toFixed(1)}V，或换用低压差 LDO（如 ME6211 / AP2112K / HT7333，压差 0.15~0.25V）。`,
           detectedBy: 'deterministic-graph',
           autoFixable: false,
-          repairActions: [],
-          annotationBox: buildAnnotationBox(comp, `[ERROR] ${comp.designator} 压差不足`),
+          repairActions: [
+            {
+              kind: 'ANNOTATE_ONLY',
+              designator: comp.designator,
+              boxX: box.x,
+              boxY: box.y,
+              boxWidth: box.width,
+              boxHeight: box.height,
+              labelText: box.label,
+            },
+          ],
+          annotationBox: box,
         });
       }
     }

@@ -39,22 +39,22 @@ export const KNOWN_REGULATORS: KnownRegulatorSpec[] = [
     datasheet: 'Richtek RT9013 Datasheet: Recommended Input Voltage 2.2V to 5.5V (Abs Max 6.0V)',
   },
   {
-    pattern: /AMS1117-3\.3|AMS1117.*33/i,
+    pattern: /AMS1117-3\.3|AMS1117.*33|LM1117.*3\.?3|LD1117.*3\.?3/i,
     fixedVout: 3.3,
     maxVin: 15.0,
     minDropout: 1.1,
     vinPins: /^(VIN|IN|3)$/i,
     voutPins: /^(VOUT|OUT|2|4)$/i,
-    datasheet: 'AMS1117-3.3 Datasheet: Recommended Max VIN = 15V (Abs Max 18V), Dropout ~ 1.1V@800mA',
+    datasheet: 'AMS1117/LM1117-3.3 Datasheet: Recommended Max VIN = 15V, Dropout ~ 1.1V@800mA',
   },
   {
-    pattern: /AMS1117-5\.0|AMS1117.*50/i,
+    pattern: /AMS1117-5\.0|AMS1117.*50|LM1117.*5\.?0|LD1117.*5\.?0/i,
     fixedVout: 5.0,
     maxVin: 15.0,
     minDropout: 1.1,
     vinPins: /^(VIN|IN|3)$/i,
     voutPins: /^(VOUT|OUT|2|4)$/i,
-    datasheet: 'AMS1117-5.0 Datasheet: Recommended Max VIN = 15V, Dropout ~ 1.1V',
+    datasheet: 'AMS1117/LM1117-5.0 Datasheet: Recommended Max VIN = 15V, Dropout ~ 1.1V',
   },
   {
     pattern: /HT7333/i,
@@ -63,7 +63,52 @@ export const KNOWN_REGULATORS: KnownRegulatorSpec[] = [
     minDropout: 0.15,
     vinPins: /^(VIN|IN|2)$/i,
     voutPins: /^(VOUT|OUT|3)$/i,
-    datasheet: 'Holtek HT7333 Datasheet: Maximum Input Voltage VIN = 12V',
+    datasheet: 'Holtek HT7333 Datasheet: Maximum Input Voltage VIN = 12V, Dropout ~ 0.15V',
+  },
+  {
+    pattern: /HT7533/i,
+    fixedVout: 3.3,
+    maxVin: 24.0,
+    minDropout: 0.15,
+    vinPins: /^(VIN|IN|2)$/i,
+    voutPins: /^(VOUT|OUT|3)$/i,
+    datasheet: 'Holtek HT7533 Datasheet: Maximum Input Voltage VIN = 24V, Dropout ~ 0.15V',
+  },
+  {
+    pattern: /ME6206A33|ME6206.*33/i,
+    fixedVout: 3.3,
+    maxVin: 6.5,
+    minDropout: 0.25,
+    vinPins: /^(VIN|IN|3)$/i,
+    voutPins: /^(VOUT|OUT|2)$/i,
+    datasheet: 'Microne ME6206A33 Datasheet: Maximum Input Voltage VIN = 6.5V, Dropout ~ 0.25V',
+  },
+  {
+    pattern: /AP2112K?-?3\.?3/i,
+    fixedVout: 3.3,
+    maxVin: 6.0,
+    minDropout: 0.25,
+    vinPins: /^(VIN|IN|1)$/i,
+    voutPins: /^(VOUT|OUT|5)$/i,
+    datasheet: 'Diodes AP2112K-3.3 Datasheet: Recommended Max VIN = 6.0V, Dropout ~ 0.25V@600mA',
+  },
+  {
+    pattern: /(?:LM|L|MC)7805|78M05/i,
+    fixedVout: 5.0,
+    maxVin: 35.0,
+    minDropout: 2.0,
+    vinPins: /^(VIN|IN|1)$/i,
+    voutPins: /^(VOUT|OUT|3)$/i,
+    datasheet: '7805 Linear Regulator Datasheet: Max VIN = 35V, Typical Dropout = 2.0V (Requires VIN >= 7.0V)',
+  },
+  {
+    pattern: /(?:LM|L|MC)7812|78M12/i,
+    fixedVout: 12.0,
+    maxVin: 35.0,
+    minDropout: 2.0,
+    vinPins: /^(VIN|IN|1)$/i,
+    voutPins: /^(VOUT|OUT|3)$/i,
+    datasheet: '7812 Linear Regulator Datasheet: Max VIN = 35V, Typical Dropout = 2.0V (Requires VIN >= 14.0V)',
   },
 ];
 
@@ -98,6 +143,10 @@ function inferDirectRailVoltage(netName: string): { voltage: number; desc: strin
     const whole = Number.parseInt(explicitMatch[1], 10);
     const frac = explicitMatch[2] ? Number.parseInt(explicitMatch[2], 10) / 10 : 0;
     return { voltage: whole + frac, desc: `由网络命名推导供电轨 (${netName})` };
+  }
+  const decimalMatch = n.match(/^(?:VCC_|VDD_|VIN_|DC_|\+)?(\d+\.\d+)V$/);
+  if (decimalMatch) {
+    return { voltage: Number.parseFloat(decimalMatch[1]), desc: `由网络命名推导供电轨 (${netName})` };
   }
   return null;
 }

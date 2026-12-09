@@ -13,6 +13,7 @@
 - Type-C 受电端 `CC1` / `CC2` 忘了接独立 `5.1kΩ` 下拉电阻，插 C-to-C 线不出 5V
 - `I2C` 总线整网忘了加 `4.7kΩ` 上拉电阻
 - `12V` 输入（哪怕中间串了磁珠或 `0Ω` 电阻）直接进了最大耐压 `6V` 的 LDO（如 `ME6211`），或者滤波电容耐压只选了 `6.3V`
+- 线性稳压器压差裕量不足（如单节锂电 `VBAT`/`3.5V` 喂给 `AMS1117-3.3`，或 `5V` 喂给 `LM7805`），上电稳不住输出电压
 - 可调 DC-DC / LDO（如 `SY8089`、`MP1584`、`LM2596`）的反馈分压电阻算错，实际输出电压和网络标称值对不上
 - 串口 `TX-TX` / `RX-RX` 同名直连反接
 - 无源晶振负载电容单位填错（把 `22pF` 填成 `22uF`）
@@ -29,7 +30,7 @@
   ├─> src/eda/detector.ts     自动探测本地 lceda-pro (v4.1.70+) 路径、doctor 与运行模式
   ├─> src/eda/session.ts      独立 --headless true 会话封装，退出自动 --destroy，不碰用户窗口
   ├─> src/eda/extractor.ts    解析 .esch2 源数据与引脚几何，配合 src/engine/power-tree.ts 推导供电轨
-  ├─> src/engine/rule-auditor.ts   8 类确定性电路拓扑与参数规则
+  ├─> src/engine/rule-auditor.ts   9 类确定性电路拓扑与参数规则
   ├─> src/engine/llm-auditor.ts    多厂商 OpenAI 兼容接口 + Datasheet 证据门槛（缺资料不误报，列为待确认）
   ├─> src/eda/repairer.ts     调用 SCH_Source* 补件/改属性/改标签/画框，等待落盘与画布一致后过检 DRC
   └─> src/report/reporter.ts  导出 Markdown / HTML / JSON 报告及修复前后 PNG 截图
