@@ -18,6 +18,8 @@
 - 串口 `TX-TX` / `RX-RX` 同名直连反接
 - 无源晶振负载电容单位填错（把 `22pF` 填成 `22uF`）
 - MCU 的 `BOOT0` / `NRST` 悬空，或者 `VDD` 网络漏放退耦电容
+- MOS 管栅极直接接 MCU 的 GPIO 却没加下拉（P 管为上拉）电阻，MCU 复位时负载会被误打开；或者栅极干脆悬空
+- DC 座、接线端子这类不防呆的外部输入，没做防反接或 TVS 保护（USB 口本身防呆，不在此列）
 
 `LCEDA-Guard` 通过 `lceda-pro` CLI 读取 `.eprj3` / `.esch2` 工程，先做电源树电压传播推导，再用「确定性规则引擎 + 大模型跨手册推理」查出上述隐患；对确定性问题直接调用 `SCH_Source*` 接口自动补阻容、改属性、对调网络标签并在画布上画标注框，最后跑 `SCH_Drc` 和 `lceda-pro format validate` 复核。
 
@@ -30,7 +32,7 @@
   ├─> src/eda/detector.ts     自动探测本地 lceda-pro (v4.1.70+) 路径、doctor 与运行模式
   ├─> src/eda/session.ts      独立 --headless true 会话封装，退出自动 --destroy，不碰用户窗口
   ├─> src/eda/extractor.ts    解析 .esch2 源数据与引脚几何，配合 src/engine/power-tree.ts 推导供电轨
-  ├─> src/engine/rule-auditor.ts   9 类确定性电路拓扑与参数规则
+  ├─> src/engine/rule-auditor.ts   11 类确定性电路拓扑与参数规则
   ├─> src/engine/llm-auditor.ts    多厂商 OpenAI 兼容接口 + Datasheet 证据门槛（缺资料不误报，列为待确认）
   ├─> src/eda/repairer.ts     调用 SCH_Source* 补件/改属性/改标签/画框，等待落盘与画布一致后过检 DRC
   └─> src/report/reporter.ts  导出 Markdown / HTML / JSON 报告及修复前后 PNG 截图

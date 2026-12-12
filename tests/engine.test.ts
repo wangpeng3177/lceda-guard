@@ -497,4 +497,180 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
     });
     expect(runDeterministicAudit(okGraph)).toHaveLength(0);
   });
+
+  it('flags GPIO-driven MOSFET gate without bias resistor and floating gate, but accepts series R + pull-down', () => {
+    const mos = (id: string, des: string, part: string, gateNet: string | null, srcNet: string, drnNet: string, x: number) => ({
+      primitiveId: id,
+      designator: des,
+      name: part,
+      value: part,
+      x,
+      y: 500,
+      rotation: 0,
+      mirror: false,
+      properties: {},
+      pins: [
+        { pinNumber: '1', pinName: 'G', netName: gateNet, x: x - 30, y: 500 },
+        { pinNumber: '2', pinName: 'S', netName: srcNet, x, y: 530 },
+        { pinNumber: '3', pinName: 'D', netName: drnNet, x, y: 470 },
+      ],
+    });
+    const res = (id: string, des: string, value: string, a: string, b: string, x: number) => ({
+      primitiveId: id,
+      designator: des,
+      name: 'Resistor',
+      value,
+      x,
+      y: 600,
+      rotation: 0,
+      mirror: false,
+      properties: {},
+      pins: [
+        { pinNumber: '1', pinName: '1', netName: a, x, y: 590 },
+        { pinNumber: '2', pinName: '2', netName: b, x, y: 610 },
+      ],
+    });
+
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u1',
+          designator: 'U1',
+          name: 'MCU_GENERIC',
+          value: 'MCU_GENERIC',
+          x: 100,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '10', pinName: 'PA5', netName: 'LED_EN', x: 130, y: 500 },
+            { pinNumber: '11', pinName: 'PB1', netName: 'FAN_PWM', x: 130, y: 520 },
+          ],
+        },
+        mos('q1', 'Q1', 'AO3400A', 'LED_EN', 'GND', 'LED_K', 300),
+        mos('q2', 'Q2', 'AO3401A', null, '5V', 'LOAD_5V', 400),
+        mos('q3', 'Q3', 'AO3400A', 'FAN_G', 'GND', 'FAN_N', 500),
+        res('rs', 'R1', '100R', 'FAN_PWM', 'FAN_G', 450),
+        res('rpd', 'R2', '10k', 'FAN_G', 'GND', 520),
+      ],
+      nets: {
+        LED_EN: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '10', pinName: 'PA5' },
+          { designator: 'Q1', primitiveId: 'q1', pinNumber: '1', pinName: 'G' },
+        ],
+        FAN_PWM: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '11', pinName: 'PB1' },
+          { designator: 'R1', primitiveId: 'rs', pinNumber: '1', pinName: '1' },
+        ],
+        FAN_G: [
+          { designator: 'R1', primitiveId: 'rs', pinNumber: '2', pinName: '2' },
+          { designator: 'R2', primitiveId: 'rpd', pinNumber: '1', pinName: '1' },
+          { designator: 'Q3', primitiveId: 'q3', pinNumber: '1', pinName: 'G' },
+        ],
+        GND: [
+          { designator: 'Q1', primitiveId: 'q1', pinNumber: '2', pinName: 'S' },
+          { designator: 'Q3', primitiveId: 'q3', pinNumber: '2', pinName: 'S' },
+          { designator: 'R2', primitiveId: 'rpd', pinNumber: '2', pinName: '2' },
+        ],
+        '5V': [{ designator: 'Q2', primitiveId: 'q2', pinNumber: '2', pinName: 'S' }],
+      },
+    });
+
+    const gateFindings = runDeterministicAudit(graph).filter((f) => f.category === 'MOSFET_GATE_BIAS');
+    expect(gateFindings.map((f) => f.id).sort()).toEqual(['MOS-GATE-Q1', 'MOS-GATE-Q2']);
+
+    const q1 = gateFindings.find((f) => f.id === 'MOS-GATE-Q1')!;
+    expect(q1.severity).toBe('WARNING');
+    expect(q1.autoFixable).toBe(true);
+    const fix = q1.repairActions[0];
+    expect(fix?.kind).toBe('ADD_PULL_RESISTOR');
+    if (fix?.kind === 'ADD_PULL_RESISTOR') {
+      expect(fix.railType).toBe('GROUND');
+      expect(fix.netName).toBe('LED_EN');
+    }
+
+    const q2 = gateFindings.find((f) => f.id === 'MOS-GATE-Q2')!;
+    expect(q2.severity).toBe('ERROR');
+  });
+
+  it('flags unprotected DC jack input and skips protected inputs and USB connectors', () => {
+    const jack = {
+      primitiveId: 'j1',
+      designator: 'J1',
+      name: 'DC-005',
+      value: 'DC-005',
+      x: 100,
+      y: 500,
+      rotation: 0,
+      mirror: false,
+      properties: {},
+      pins: [
+        { pinNumber: '1', pinName: '1', netName: '12V', x: 130, y: 500 },
+        { pinNumber: '2', pinName: '2', netName: 'GND', x: 130, y: 520 },
+      ],
+    };
+
+    const bare = makeGraph({
+      components: [jack],
+      nets: {
+        '12V': [{ designator: 'J1', primitiveId: 'j1', pinNumber: '1', pinName: '1' }],
+        GND: [{ designator: 'J1', primitiveId: 'j1', pinNumber: '2', pinName: '2' }],
+      },
+    });
+    const bareFindings = runDeterministicAudit(bare).filter((f) => f.category === 'INPUT_PROTECTION_MISSING');
+    expect(bareFindings).toHaveLength(1);
+    expect(bareFindings[0].severity).toBe('WARNING');
+    expect(bareFindings[0].repairActions[0]?.kind).toBe('ANNOTATE_ONLY');
+
+    const diode = (id: string, des: string, part: string, a: string, k: string) => ({
+      primitiveId: id,
+      designator: des,
+      name: part,
+      value: part,
+      x: 200,
+      y: 500,
+      rotation: 0,
+      mirror: false,
+      properties: {},
+      pins: [
+        { pinNumber: '1', pinName: 'A', netName: a, x: 190, y: 500 },
+        { pinNumber: '2', pinName: 'K', netName: k, x: 210, y: 500 },
+      ],
+    });
+    const usb = {
+      primitiveId: 'j2',
+      designator: 'J2',
+      name: 'USB-TYPE-C-016 PWR_IN',
+      value: 'TYPE-C',
+      x: 100,
+      y: 300,
+      rotation: 0,
+      mirror: false,
+      properties: {},
+      pins: [
+        { pinNumber: 'A4', pinName: 'VBUS', netName: 'VBUS', x: 130, y: 300 },
+        { pinNumber: 'A1', pinName: 'GND', netName: 'GND', x: 130, y: 320 },
+      ],
+    };
+
+    const protectedGraph = makeGraph({
+      components: [jack, diode('d1', 'D1', 'SS34', '12V', 'VIN_PROT'), diode('d2', 'D2', 'SMBJ15A', 'GND', '12V'), usb],
+      nets: {
+        '12V': [
+          { designator: 'J1', primitiveId: 'j1', pinNumber: '1', pinName: '1' },
+          { designator: 'D1', primitiveId: 'd1', pinNumber: '1', pinName: 'A' },
+          { designator: 'D2', primitiveId: 'd2', pinNumber: '2', pinName: 'K' },
+        ],
+        VIN_PROT: [{ designator: 'D1', primitiveId: 'd1', pinNumber: '2', pinName: 'K' }],
+        VBUS: [{ designator: 'J2', primitiveId: 'j2', pinNumber: 'A4', pinName: 'VBUS' }],
+        GND: [
+          { designator: 'J1', primitiveId: 'j1', pinNumber: '2', pinName: '2' },
+          { designator: 'D2', primitiveId: 'd2', pinNumber: '1', pinName: 'A' },
+          { designator: 'J2', primitiveId: 'j2', pinNumber: 'A1', pinName: 'GND' },
+        ],
+      },
+    });
+    expect(runDeterministicAudit(protectedGraph).filter((f) => f.category === 'INPUT_PROTECTION_MISSING')).toHaveLength(0);
+  });
 });

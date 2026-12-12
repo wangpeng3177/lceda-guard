@@ -754,5 +754,187 @@ export function runDeterministicAudit(graph: SchematicGraph): AuditFinding[] {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // 8. MOSFET Gate Bias Check
+  //    A gate driven straight from an MCU GPIO floats while the MCU is in reset
+  //    (GPIO = high-Z), so the load can glitch on at power-up. Require a gate-source
+  //    bias resistor (N-ch: pull-down to source/GND, P-ch: pull-up to source rail).
+  // -------------------------------------------------------------------------
+  const MOSFET_PATTERN =
+    /MOSFET|NMOS|PMOS|N-?CH|P-?CH|AO34\d\d|AO44\d\d|SI23\d\d|2N7002|BSS138|BSS84|DMG\d+|IRF\w*|IRLZ\w*|IRLML\w*|NCE\d+|CJ23\d\d|WST\d+/i;
+  const PMOS_PATTERN = /PMOS|P-?CH|AO3401|AO3407|AO4407|SI2301|SI2305|BSS84|DMG2305|IRF9\w*|IRLML6402|CJ2301/i;
+  const GPIO_PIN_PATTERN = /^(P[A-K]\d{1,2}|GPIO\d+|IO\d+|D\d{1,2}|PB\d|PD\d|P\d_\d)$/i;
+  const isGroundNet = (net?: string | null) =>
+    Boolean(net) && (/^(GND|AGND|DGND|PGND|VSS|0V)$/i.test(net!) || graph.powerRails[net!]?.nominalVoltage === 0);
+  let mosFixOffset = 0;
+
+  for (const comp of graph.components) {
+    if (!/^Q\d+$/i.test(comp.designator)) continue;
+    const label = `${comp.value} ${comp.name} ${comp.manufacturerPart ?? ''}`;
+    const gatePin = comp.pins.find((p) => /^(G|GATE)$/i.test(p.pinName));
+    const sourcePin = comp.pins.find((p) => /^(S|SOURCE)$/i.test(p.pinName));
+    if (!gatePin || !sourcePin || !MOSFET_PATTERN.test(label)) continue;
+
+    const isPmos = PMOS_PATTERN.test(label);
+    const gateFloating = !gatePin.netName || /^\$?UNCONNECTED/i.test(gatePin.netName);
+    const gateMembers = gatePin.netName ? graph.nets[gatePin.netName] ?? [] : [];
+
+    const isGpioMember = (m: { primitiveId: string; pinName: string }) => {
+      const c = compById.get(m.primitiveId);
+      return Boolean(c && /^U\d+$/i.test(c.designator) && GPIO_PIN_PATTERN.test(m.pinName));
+    };
+    const gpioDrivers = gateMembers.filter(isGpioMember);
+    // Also follow one series resistor (GPIO -> Rs -> gate), which is the usual layout
+    for (const m of gateMembers) {
+      const c = compById.get(m.primitiveId);
+      if (!c || !/^R\d+$/i.test(c.designator)) continue;
+      const otherNet = c.pins.find((p) => p.pinNumber !== m.pinNumber)?.netName;
+      if (!otherNet || isGroundNet(otherNet) || graph.powerRails[otherNet]) continue;
+      gpioDrivers.push(...(graph.nets[otherNet] ?? []).filter(isGpioMember));
+    }
+
+    const hasBiasResistor = gateMembers.some((m) => {
+      const c = compById.get(m.primitiveId);
+      if (!c || !/^R\d+$/i.test(c.designator)) return false;
+      const other = c.pins.find((p) => p.pinNumber !== m.pinNumber);
+      if (!other?.netName) return false;
+      if (other.netName === sourcePin.netName) return true;
+      return isPmos ? Boolean(graph.powerRails[other.netName]?.nominalVoltage) : isGroundNet(other.netName);
+    });
+
+    if (!gateFloating && (gpioDrivers.length === 0 || hasBiasResistor)) continue;
+
+    const biasRailNet = isPmos ? sourcePin.netName ?? defaultLogicRail : isGroundNet(sourcePin.netName) ? sourcePin.netName! : 'GND';
+    const driverText = gpioDrivers.map((m) => `${m.designator}.${m.pinName}`).join(', ');
+    const severity = gateFloating ? 'ERROR' : 'WARNING';
+    const repairActions: RepairAction[] = [];
+    if (gatePin.netName && !gateFloating) {
+      repairActions.push({
+        kind: 'ADD_PULL_RESISTOR',
+        targetDesignator: comp.designator,
+        targetPinNumber: gatePin.pinNumber,
+        netName: gatePin.netName,
+        railNet: biasRailNet,
+        railType: isPmos ? 'POWER' : 'GROUND',
+        resistanceValue: '10kΩ',
+        deviceName: '0603WAF1002T5E',
+        newDesignator: nextDesignator(existingDesignators, 'R'),
+        anchorX: gatePin.x - 70 - mosFixOffset * 60,
+        anchorY: gatePin.y + (isPmos ? -60 : 60),
+        pinX: gatePin.x,
+        pinY: gatePin.y,
+      });
+      mosFixOffset++;
+    }
+
+    findings.push({
+      id: `MOS-GATE-${comp.designator}`,
+      category: 'MOSFET_GATE_BIAS',
+      severity,
+      title: gateFloating
+        ? `MOS 管 ${comp.designator} 栅极悬空`
+        : `MOS 管 ${comp.designator} 栅极由 GPIO 直驱且缺少${isPmos ? '上拉' : '下拉'}电阻`,
+      designators: [comp.designator, ...gpioDrivers.map((m) => m.designator)],
+      nets: [gatePin.netName ?? 'UNCONNECTED'],
+      evidence: gateFloating
+        ? `${comp.designator} (${comp.value || comp.name}) 的栅极未连接任何网络，栅极电容上的感应电荷会让管子处于半导通状态。`
+        : `${comp.designator} (${isPmos ? 'P' : 'N'} 沟道) 栅极网络 ${gatePin.netName} 由 ${driverText} 直接驱动，但未找到栅-源偏置电阻。MCU 复位期间 GPIO 为高阻态，栅极电平不确定，负载可能在上电瞬间误导通。`,
+      datasheetReference:
+        'Infineon AN_201702_PL52_002 / Nexperia AN11158: MOSFET gate must not be left floating; use a gate-source resistor (typ. 10k~100k) to define the off state while the driver is high-impedance.',
+      suggestion: `在 ${comp.designator} 栅极与 ${isPmos ? `源极电源 (${biasRailNet})` : `源极/地 (${biasRailNet})`} 之间加 10kΩ 偏置电阻；若为功率 MOS 或驱动走线较长，建议在 GPIO 与栅极之间串 22~100Ω 抑制振铃。`,
+      detectedBy: 'deterministic-graph',
+      autoFixable: repairActions.length > 0,
+      repairActions,
+      annotationBox: buildAnnotationBox(comp, `[${severity}] ${comp.designator} 栅极${gateFloating ? '悬空' : '缺偏置电阻'}`),
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 9. External DC Input Reverse-Polarity / TVS Protection Check
+  //    Only applies to non-keyed external inputs (DC jack, screw terminal, 2-pin
+  //    header labelled as power). USB connectors are keyed and skipped here.
+  // -------------------------------------------------------------------------
+  const DC_INPUT_PATTERN =
+    /DC-?0\d\d|DC[_-]?JACK|DCJACK|BARREL|KF301|KF128|KF2EDG|DG301|TERMINAL|SCREW|接线端子|PWR[_-]?IN|POWER[_-]?IN|XH-?2P|VH-?2P/i;
+  const REVERSE_PROT_PATTERN = /SS\d{2}|SS\d{3}|1N58\d\d|1N400\d|B5819|SK\d{2}|MBR\w*|SCHOTTKY|LM74610|LM74700|IDEAL[_ -]?DIODE/i;
+  const TVS_PATTERN = /SMBJ\w*|SMAJ\w*|SMCJ\w*|P6KE\w*|SMF\d\w*|TVS|ESD\w*|PESD\w*/i;
+
+  for (const comp of graph.components) {
+    if (!/^(J|CN|P|DC|X)\d+$/i.test(comp.designator)) continue;
+    const label = `${comp.value} ${comp.name} ${comp.manufacturerPart ?? ''}`;
+    if (!DC_INPUT_PATTERN.test(label) || /USB|TYPE-?C/i.test(label)) continue;
+
+    const inputPin = comp.pins.find((p) => {
+      if (!p.netName || isGroundNet(p.netName)) return false;
+      const rail = graph.powerRails[p.netName];
+      return Boolean(rail && rail.nominalVoltage >= 5);
+    });
+    if (!inputPin?.netName) continue;
+    const inNet = inputPin.netName;
+    const inRail = graph.powerRails[inNet];
+    const inMembers = graph.nets[inNet] ?? [];
+
+    let hasReverseProtection = false;
+    let hasTvs = false;
+    for (const m of inMembers) {
+      const c = compById.get(m.primitiveId);
+      if (!c || c.primitiveId === comp.primitiveId) continue;
+      const cLabel = `${c.value} ${c.name} ${c.manufacturerPart ?? ''}`;
+      const other = c.pins.find((p) => p.pinNumber !== m.pinNumber);
+      if (/^D\d+$/i.test(c.designator)) {
+        if (TVS_PATTERN.test(cLabel) && isGroundNet(other?.netName)) hasTvs = true;
+        else if (REVERSE_PROT_PATTERN.test(cLabel) && other?.netName && !isGroundNet(other.netName)) hasReverseProtection = true;
+        else if (REVERSE_PROT_PATTERN.test(cLabel) && isGroundNet(other?.netName)) hasReverseProtection = true; // shunt diode + fuse scheme
+      }
+      if (/^Q\d+$/i.test(c.designator) && PMOS_PATTERN.test(cLabel)) hasReverseProtection = true;
+      if (/^U\d+$/i.test(c.designator) && /LM7461|LM747|IDEAL[_ -]?DIODE|TPS2595|TPS2660/i.test(cLabel)) hasReverseProtection = true;
+      if (/^(F|FUSE|PTC)\d+$/i.test(c.designator)) {
+        // Input goes through a fuse first: look one hop further for the protection parts
+        const fuseOut = c.pins.find((p) => p.pinNumber !== m.pinNumber)?.netName;
+        for (const fm of fuseOut ? graph.nets[fuseOut] ?? [] : []) {
+          const fc = compById.get(fm.primitiveId);
+          if (!fc || !/^(D|Q|U)\d+$/i.test(fc.designator)) continue;
+          const fLabel = `${fc.value} ${fc.name} ${fc.manufacturerPart ?? ''}`;
+          if (TVS_PATTERN.test(fLabel)) hasTvs = true;
+          if (REVERSE_PROT_PATTERN.test(fLabel) || PMOS_PATTERN.test(fLabel)) hasReverseProtection = true;
+        }
+      }
+    }
+
+    if (hasReverseProtection && hasTvs) continue;
+    const missing = [!hasReverseProtection ? '防反接' : '', !hasTvs ? 'TVS 浪涌钳位' : ''].filter(Boolean);
+    const severity = !hasReverseProtection ? 'WARNING' : 'INFO';
+    const box = buildAnnotationBox(comp, `[${severity}] ${comp.designator} 输入缺${missing.join('/')}`);
+
+    findings.push({
+      id: `INPUT-PROT-${comp.designator}`,
+      category: 'INPUT_PROTECTION_MISSING',
+      severity,
+      title: `外部电源输入 ${comp.designator} (${inNet}) 缺少${missing.join('、')}保护`,
+      designators: [comp.designator],
+      nets: [inNet],
+      evidence: `${comp.designator} (${comp.value || comp.name}) 为无防呆或易接反的外部输入，输入网络 ${inNet} 标称 ${inRail?.nominalVoltage ?? '?'}V；在该网络（含经保险丝后一级）未找到${missing.join('、')}器件。`,
+      datasheetReference:
+        'TI SLVA139 Reverse Current/Battery Protection Circuits; Littelfuse TVS Diode Application Note: external DC inputs should have series diode / P-MOSFET reverse protection and a TVS clamp to GND sized above the max operating voltage.',
+      suggestion: !hasReverseProtection
+        ? `在 ${inNet} 后串入肖特基二极管（如 SS34，压降约 0.4V）或 P-MOS 防反接电路（如 AO3401），并在输入端对地加 TVS（如 SMBJ${Math.ceil((inRail?.nominalVoltage ?? 12) * 1.2)}A）。`
+        : `在 ${inNet} 对地增加 TVS（如 SMBJ${Math.ceil((inRail?.nominalVoltage ?? 12) * 1.2)}A），用于吸收热插拔浪涌。`,
+      detectedBy: 'deterministic-graph',
+      autoFixable: false,
+      repairActions: [
+        {
+          kind: 'ANNOTATE_ONLY',
+          designator: comp.designator,
+          boxX: box.x,
+          boxY: box.y,
+          boxWidth: box.width,
+          boxHeight: box.height,
+          labelText: box.label,
+        },
+      ],
+      annotationBox: box,
+    });
+  }
+
   return findings;
 }

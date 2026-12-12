@@ -11,7 +11,7 @@
 | 编号 | 目标描述 | 对应代码 | 验收方式 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
 | G1 | 通过 `lceda-pro` CLI 读取 `.eprj3`/`.esch2` 器件引脚几何与网表，跨磁珠/0Ω电阻/LDO 推导电源树电压 | `src/eda/detector.ts`, `src/eda/extractor.ts`, `src/engine/power-tree.ts` | `npm test` + `npm run verify:acceptance` | 已完成 |
-| G2 | 确定性图论规则覆盖 Type-C CC、I2C 上拉、电源树耐压与 LDO 压差裕量、反馈分压电压、UART 同名反接、晶振容值、MCU BOOT/NRST 悬空与退耦电容，并支持外挂 Datasheet 证据门槛 | `src/engine/rule-auditor.ts`, `src/engine/llm-auditor.ts` | `npm test` (8/8) + `verify:acceptance` (Case-01~07) | 已完成 |
+| G2 | 确定性图论规则覆盖 Type-C CC、I2C 上拉、电源树耐压与 LDO 压差裕量、反馈分压电压、UART 同名反接、晶振容值、MCU BOOT/NRST 悬空与退耦电容、MOS 栅极偏置、DC 输入防反接/TVS，并支持外挂 Datasheet 证据门槛 | `src/engine/rule-auditor.ts`, `src/engine/llm-auditor.ts` | `npm test` (10/10) + `verify:acceptance` (Case-01~07) | 已完成 |
 | G3 | 调用 `SCH_Source*` 写入画布标注框并自动修复确定性缺陷，严格等待 `waitForPersistReady` 与 `waitForAllDocsConsistent`，复核 `SCH_Drc` 与 `format validate` | `src/eda/repairer.ts`, `src/eda/session.ts` | `npm run verify:acceptance` | 已完成 |
 | G4 | 输出修复前后原理图 PNG 截图及 Markdown / HTML / JSON 审查报告 | `src/report/reporter.ts` | `npx tsx src/cli.ts fix examples/case-01-typec-ldo -o artifacts/case-01` | 已完成 |
 | G5 | 多厂商大模型统一适配与联网实测记录 | `src/engine/llm-auditor.ts`, `scripts/bench-models.ts` | `npm run bench:models` | 代码就绪，联网实测待 API Key |
