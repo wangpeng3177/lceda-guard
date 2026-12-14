@@ -16,6 +16,7 @@ export class GuardInputError extends Error {
 
 export function resolveTargetFiles(targetPath: string): {
   esch2Path: string;
+  esch2Paths: string[];
   epro2Path?: string;
   projectRootDir: string;
   projectName: string;
@@ -36,6 +37,7 @@ export function resolveTargetFiles(targetPath: string): {
       const epro2 = findFirstExtInDir(projectRootDir, '.epro2') ?? undefined;
       return {
         esch2Path: resolved,
+        esch2Paths: [resolved],
         epro2Path: epro2,
         projectRootDir,
         projectName: path.basename(projectRootDir) || path.basename(resolved, ext),
@@ -43,12 +45,14 @@ export function resolveTargetFiles(targetPath: string): {
     }
     if (ext === '.eprj3') {
       const rootDir = path.dirname(resolved);
-      const found = findFirstExtInDir(path.join(rootDir, 'sch'), '.esch2') ?? findFirstExtInDir(rootDir, '.esch2');
-      if (!found) {
+      const schFiles = findAllExtInDir(path.join(rootDir, 'sch'), '.esch2');
+      const allFiles = schFiles.length > 0 ? schFiles : findAllExtInDir(rootDir, '.esch2');
+      if (allFiles.length === 0) {
         throw new GuardInputError('EMPTY_SCHEMATIC', `工程 ${resolved} 下未找到任何 .esch2 原理图图页文件。`);
       }
       return {
-        esch2Path: found,
+        esch2Path: allFiles[0],
+        esch2Paths: allFiles,
         epro2Path: findFirstExtInDir(rootDir, '.epro2') ?? undefined,
         projectRootDir: rootDir,
         projectName: path.basename(resolved, '.eprj3'),
@@ -62,15 +66,17 @@ export function resolveTargetFiles(targetPath: string): {
 
   if (st.isDirectory()) {
     const eprjFiles = readdirSync(resolved).filter((f) => f.toLowerCase().endsWith('.eprj3'));
-    const found = findFirstExtInDir(path.join(resolved, 'sch'), '.esch2') ?? findFirstExtInDir(resolved, '.esch2');
-    if (!found) {
+    const schFiles = findAllExtInDir(path.join(resolved, 'sch'), '.esch2');
+    const allFiles = schFiles.length > 0 ? schFiles : findAllExtInDir(resolved, '.esch2');
+    if (allFiles.length === 0) {
       throw new GuardInputError(
         'INVALID_PROJECT_DIR',
         `目录 ${resolved} 中未检测到有效的 .eprj3 原理图源数据 (.esch2)。`
       );
     }
     return {
-      esch2Path: found,
+      esch2Path: allFiles[0],
+      esch2Paths: allFiles,
       epro2Path: findFirstExtInDir(resolved, '.epro2') ?? undefined,
       projectRootDir: resolved,
       projectName: eprjFiles[0] ? path.basename(eprjFiles[0], '.eprj3') : path.basename(resolved),
@@ -81,18 +87,23 @@ export function resolveTargetFiles(targetPath: string): {
 }
 
 function findFirstExtInDir(dir: string, extLower: string): string | null {
-  if (!existsSync(dir)) return null;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  const all = findAllExtInDir(dir, extLower);
+  return all[0] ?? null;
+}
+
+function findAllExtInDir(dir: string, extLower: string): string[] {
+  if (!existsSync(dir)) return [];
+  const results: string[] = [];
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isFile() && entry.name.toLowerCase().endsWith(extLower)) {
-      return full;
-    }
-    if (entry.isDirectory()) {
-      const nested = findFirstExtInDir(full, extLower);
-      if (nested) return nested;
+      results.push(full);
+    } else if (entry.isDirectory()) {
+      results.push(...findAllExtInDir(full, extLower));
     }
   }
-  return null;
+  return results;
 }
 
 class PointUnionFind {
@@ -309,16 +320,46 @@ export function parseEsch2ToSchematicGraph(
     }
   }
 
-  // Pick the active SCH_PAGE that actually contains placed user components (beyond just Sheet-Symbol_A4)
+  // Collect all populated SCH_PAGE sections (deduplicating repeated UUIDs by latest updateTime)
   const schPages = sections.filter((s) => s.head.docType === 'SCH_PAGE');
   if (schPages.length === 0) {
     throw new GuardInputError('EMPTY_SCHEMATIC', '原理图源码流中未找到 SCH_PAGE 图页数据段。');
   }
-  const schPage =
-    schPages
-      .filter((p) => p.records.filter((r) => r.type === 'COMPONENT').length > 1)
-      .sort((a, b) => Number(b.head.updateTime ?? 0) - Number(a.head.updateTime ?? 0))[0] ??
-    schPages[schPages.length - 1];
+  const latestByUuid = new Map<string, (typeof schPages)[number]>();
+  for (let i = 0; i < schPages.length; i++) {
+    const p = schPages[i];
+    const key = String(p.head.uuid ?? `page-${i}`);
+    const prev = latestByUuid.get(key);
+    if (!prev || Number(p.head.updateTime ?? 0) >= Number(prev.head.updateTime ?? 0)) {
+      latestByUuid.set(key, p);
+    }
+  }
+  const uniquePages = Array.from(latestByUuid.values());
+  const populatedPages = uniquePages.filter((p) => p.records.filter((r) => r.type === 'COMPONENT').length > 1);
+  const pagesToParse = populatedPages.length > 0 ? populatedPages : [uniquePages[uniquePages.length - 1]];
+
+  const parsedPageGraphs: SchematicGraph[] = [];
+  for (const schPage of pagesToParse) {
+    const pageGraph = parseSingleSchPageSection(schPage, pinsByPartOrSym, deviceMetaByUuid, meta);
+    if (pageGraph) parsedPageGraphs.push(pageGraph);
+  }
+  if (parsedPageGraphs.length === 0) {
+    throw new GuardInputError('EMPTY_SCHEMATIC', `原理图 ${meta.projectName} 中未放置任何有效电子元器件。`);
+  }
+  return mergeSchematicGraphs(parsedPageGraphs, {
+    projectName: meta.projectName,
+    projectPath: meta.projectPath,
+  });
+}
+
+function parseSingleSchPageSection(
+  schPage: { head: Record<string, any>; records: RawRecord[] },
+  pinsByPartOrSym: Map<string, Array<{ pinNumber: string; pinName: string; relX: number; relY: number }>>,
+  deviceMetaByUuid: Map<string, { title: string; attributes: Record<string, string> }>,
+  meta: { projectName: string; projectPath?: string; schematicName?: string; pageName?: string }
+): SchematicGraph | null {
+  const metaRec = schPage.records.find((r) => r.type === 'META');
+  const resolvedPageName = String(metaRec?.payload?.title ?? meta.pageName ?? 'P1');
 
   const compRawMap = new Map<string, RawRecord>();
   const compAttrs = new Map<string, Record<string, string>>();
@@ -413,6 +454,7 @@ export function parseEsch2ToSchematicGraph(
       x: wn.x,
       y: wn.y,
       rotation: wn.rotation,
+      pageName: resolvedPageName,
     });
     const anchorKey = wireFirstPoint.get(wn.wireId);
     if (anchorKey) {
@@ -510,6 +552,7 @@ export function parseEsch2ToSchematicGraph(
       y: cy,
       rotation: rot,
       mirror,
+      pageName: resolvedPageName,
       properties: mergedProps,
       pins,
     });
@@ -568,16 +611,16 @@ export function parseEsch2ToSchematicGraph(
   }
 
   if (components.length === 0) {
-    throw new GuardInputError('EMPTY_SCHEMATIC', `原理图 ${meta.projectName} 中未放置任何有效电子元器件。`);
+    return null;
   }
 
-  const metaRec = schPage.records.find((r) => r.type === 'META');
   const graph: SchematicGraph = {
     projectUuid: String(schPage.head.uuid ?? 'local-eprj3'),
     projectName: meta.projectName,
     projectPath: meta.projectPath,
     schematicName: meta.schematicName ?? 'Schematic1',
-    pageName: String(metaRec?.payload?.title ?? meta.pageName ?? 'P1'),
+    pageName: resolvedPageName,
+    pageNames: [resolvedPageName],
     extractedAt: new Date().toISOString(),
     extractionMode: 'eprj3-source',
     components,
@@ -590,18 +633,134 @@ export function parseEsch2ToSchematicGraph(
 }
 
 /**
- * Extracts `SchematicGraph` from `.eprj3` / `.esch2`, optionally enriching component bounding boxes
- * and native DRC status via an isolated headless `lceda-pro` session when `.epro2` or live session is present.
+ * Merges multiple schematic page graphs into one unified project-level graph.
+ * Named nets (NetLabels and Global Net Flags) are unified across pages, while
+ * unnamed local `$AUTO_NET_*` nets stay page-scoped so separate sheets never short.
+ */
+export function mergeSchematicGraphs(
+  pageGraphs: SchematicGraph[],
+  meta: { projectName: string; projectPath?: string }
+): SchematicGraph {
+  if (pageGraphs.length === 0) {
+    throw new GuardInputError('EMPTY_SCHEMATIC', `原理图 ${meta.projectName} 中未放置任何有效电子元器件。`);
+  }
+  if (pageGraphs.length === 1) {
+    const single = pageGraphs[0];
+    return {
+      ...single,
+      pageNames: single.pageNames ?? [single.pageName],
+    };
+  }
+
+  const components: SchematicComponentNode[] = [];
+  const netLabels: NetLabelNode[] = [];
+  const nets: SchematicGraph['nets'] = {};
+  const pageNames: string[] = [];
+  const seenCompIds = new Set<string>();
+
+  for (let pageIdx = 0; pageIdx < pageGraphs.length; pageIdx++) {
+    const g = pageGraphs[pageIdx];
+    const pName = g.pageName || `P${pageIdx + 1}`;
+    pageNames.push(pName);
+
+    const remapNet = (net: string | null): string | null => {
+      if (!net) return null;
+      if (net.startsWith('$AUTO_NET_')) {
+        return `$P${pageIdx + 1}_${net.slice(1)}`;
+      }
+      return net;
+    };
+
+    for (const comp of g.components) {
+      let pid = comp.primitiveId;
+      if (seenCompIds.has(pid)) {
+        pid = `${pName}:${pid}`;
+      }
+      seenCompIds.add(pid);
+
+      const remappedPins = comp.pins.map((p) => ({
+        ...p,
+        netName: remapNet(p.netName),
+      }));
+
+      components.push({
+        ...comp,
+        primitiveId: pid,
+        pageName: comp.pageName ?? pName,
+        pins: remappedPins,
+      });
+
+      for (const p of remappedPins) {
+        if (!p.netName) continue;
+        if (!nets[p.netName]) nets[p.netName] = [];
+        nets[p.netName].push({
+          designator: comp.designator,
+          primitiveId: pid,
+          pinNumber: p.pinNumber,
+          pinName: p.pinName,
+        });
+      }
+    }
+
+    for (const lbl of g.netLabels) {
+      netLabels.push({
+        ...lbl,
+        pageName: lbl.pageName ?? pName,
+      });
+    }
+  }
+
+  const merged: SchematicGraph = {
+    projectUuid: pageGraphs[0].projectUuid,
+    projectName: meta.projectName,
+    projectPath: meta.projectPath ?? pageGraphs[0].projectPath,
+    schematicName: pageGraphs[0].schematicName,
+    pageName: `${pageNames.join(', ')} (${pageNames.length} 页)`,
+    pageNames,
+    extractedAt: new Date().toISOString(),
+    extractionMode: pageGraphs[0].extractionMode,
+    components,
+    netLabels,
+    nets,
+    powerRails: {},
+  };
+  merged.powerRails = inferPowerTree(merged);
+  return merged;
+}
+
+/**
+ * Extracts `SchematicGraph` from `.eprj3` / `.esch2` (merging all schematic pages in the project),
+ * optionally enriching component bounding boxes and native DRC status via an isolated headless
+ * `lceda-pro` session when `.epro2` or live session is present.
  */
 export async function extractSchematicGraph(
   targetPath: string,
   client: DetectedEdaClient,
   options: { preferLiveCli?: boolean } = { preferLiveCli: true }
 ): Promise<{ graph: SchematicGraph; esch2Path: string; epro2Path?: string; esch2Content: string }> {
-  const { esch2Path, epro2Path, projectName } = resolveTargetFiles(targetPath);
+  const { esch2Path, esch2Paths, epro2Path, projectName } = resolveTargetFiles(targetPath);
   const esch2Content = readFileSync(esch2Path, 'utf8');
 
-  const graph = parseEsch2ToSchematicGraph(esch2Content, {
+  const pageGraphs: SchematicGraph[] = [];
+  for (const filePath of esch2Paths) {
+    const content = filePath === esch2Path ? esch2Content : readFileSync(filePath, 'utf8');
+    const fallbackPageName = path.basename(filePath, path.extname(filePath));
+    try {
+      const g = parseEsch2ToSchematicGraph(content, {
+        projectName,
+        projectPath: path.resolve(targetPath),
+        pageName: fallbackPageName,
+      });
+      pageGraphs.push(g);
+    } catch (err) {
+      if (err instanceof GuardInputError && err.code === 'EMPTY_SCHEMATIC' && esch2Paths.length > 1) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  const graph = mergeSchematicGraphs(pageGraphs, {
     projectName,
     projectPath: path.resolve(targetPath),
   });

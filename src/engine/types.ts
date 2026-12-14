@@ -38,6 +38,7 @@ export interface SchematicComponentNode {
   rotation: number;
   mirror: boolean;
   bbox?: { x: number; y: number; width: number; height: number };
+  pageName?: string;
   properties: Record<string, string>;
   pins: PinConnection[];
 }
@@ -48,6 +49,7 @@ export interface NetLabelNode {
   x: number;
   y: number;
   rotation?: number;
+  pageName?: string;
 }
 
 export interface PowerRailInfo {
@@ -65,6 +67,7 @@ export interface SchematicGraph {
   projectPath?: string;
   schematicName: string;
   pageName: string;
+  pageNames?: string[];
   pageUuid?: string;
   extractedAt: string;
   extractionMode: 'cli-live' | 'eprj3-source';

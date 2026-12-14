@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { mergeSchematicGraphs, resolveTargetFiles } from '../src/eda/extractor.js';
 import { inferPowerTree } from '../src/engine/power-tree.js';
 import { runDeterministicAudit } from '../src/engine/rule-auditor.js';
 import { evaluateDatasheetConstraintsDeterministically } from '../src/engine/llm-auditor.js';
@@ -672,5 +676,160 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
       },
     });
     expect(runDeterministicAudit(protectedGraph).filter((f) => f.category === 'INPUT_PROTECTION_MISSING')).toHaveLength(0);
+  });
+
+  it('merges multi-page schematics across named nets, propagates cross-page power rails, and isolates local auto-nets', () => {
+    const page1 = makeGraph({
+      pageName: 'Power',
+      components: [
+        {
+          primitiveId: 'fb1',
+          designator: 'FB1',
+          name: 'FerriteBead_600R',
+          value: '600R',
+          x: 200,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: '12V', x: 180, y: 500 },
+            { pinNumber: '2', pinName: '2', netName: 'VIN_FILT', x: 220, y: 500 },
+          ],
+        },
+        {
+          primitiveId: 'r_sda',
+          designator: 'R1',
+          name: 'Resistor',
+          value: '4.7k',
+          x: 300,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: '3V3', x: 280, y: 500 },
+            { pinNumber: '2', pinName: '2', netName: 'I2C_SDA', x: 320, y: 500 },
+          ],
+        },
+        {
+          primitiveId: 'r_local1',
+          designator: 'R2',
+          name: 'Resistor',
+          value: '10k',
+          x: 400,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: '$AUTO_NET_1', x: 380, y: 500 },
+            { pinNumber: '2', pinName: '2', netName: 'GND', x: 420, y: 500 },
+          ],
+        },
+      ],
+      nets: {
+        '12V': [{ designator: 'FB1', primitiveId: 'fb1', pinNumber: '1', pinName: '1' }],
+        VIN_FILT: [{ designator: 'FB1', primitiveId: 'fb1', pinNumber: '2', pinName: '2' }],
+        '3V3': [{ designator: 'R1', primitiveId: 'r_sda', pinNumber: '1', pinName: '1' }],
+        I2C_SDA: [{ designator: 'R1', primitiveId: 'r_sda', pinNumber: '2', pinName: '2' }],
+        $AUTO_NET_1: [{ designator: 'R2', primitiveId: 'r_local1', pinNumber: '1', pinName: '1' }],
+        GND: [{ designator: 'R2', primitiveId: 'r_local1', pinNumber: '2', pinName: '2' }],
+      },
+    });
+
+    const page2 = makeGraph({
+      pageName: 'Sensor',
+      components: [
+        {
+          primitiveId: 'c_bad',
+          designator: 'C1',
+          name: '10uF 6.3V',
+          value: '10uF 6.3V',
+          x: 200,
+          y: 400,
+          rotation: 0,
+          mirror: false,
+          properties: { 'Rated Voltage': '6.3V' },
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: 'VIN_FILT', x: 200, y: 420 },
+            { pinNumber: '2', pinName: '2', netName: 'GND', x: 200, y: 380 },
+          ],
+        },
+        {
+          primitiveId: 'u_sens',
+          designator: 'U2',
+          name: 'AHT20',
+          value: 'AHT20',
+          x: 350,
+          y: 400,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: 'VDD', netName: '3V3', x: 320, y: 420 },
+            { pinNumber: '2', pinName: 'SDA', netName: 'I2C_SDA', x: 320, y: 400 },
+            { pinNumber: '3', pinName: 'GND', netName: 'GND', x: 320, y: 380 },
+          ],
+        },
+        {
+          primitiveId: 'r_local2',
+          designator: 'R3',
+          name: 'Resistor',
+          value: '10k',
+          x: 450,
+          y: 400,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '1', pinName: '1', netName: '$AUTO_NET_1', x: 430, y: 400 },
+            { pinNumber: '2', pinName: '2', netName: 'GND', x: 470, y: 400 },
+          ],
+        },
+      ],
+      nets: {
+        VIN_FILT: [{ designator: 'C1', primitiveId: 'c_bad', pinNumber: '1', pinName: '1' }],
+        '3V3': [{ designator: 'U2', primitiveId: 'u_sens', pinNumber: '1', pinName: 'VDD' }],
+        I2C_SDA: [{ designator: 'U2', primitiveId: 'u_sens', pinNumber: '2', pinName: 'SDA' }],
+        $AUTO_NET_1: [{ designator: 'R3', primitiveId: 'r_local2', pinNumber: '1', pinName: '1' }],
+        GND: [
+          { designator: 'C1', primitiveId: 'c_bad', pinNumber: '2', pinName: '2' },
+          { designator: 'U2', primitiveId: 'u_sens', pinNumber: '3', pinName: 'GND' },
+          { designator: 'R3', primitiveId: 'r_local2', pinNumber: '2', pinName: '2' },
+        ],
+      },
+    });
+
+    const merged = mergeSchematicGraphs([page1, page2], { projectName: 'multi-page-test' });
+    expect(merged.pageNames).toEqual(['Power', 'Sensor']);
+    expect(merged.powerRails['VIN_FILT']?.nominalVoltage).toBe(12);
+    // Unnamed local auto-nets on separate pages must stay isolated
+    expect(merged.nets['$P1_AUTO_NET_1']).toHaveLength(1);
+    expect(merged.nets['$P2_AUTO_NET_1']).toHaveLength(1);
+    expect(merged.nets['$AUTO_NET_1']).toBeUndefined();
+
+    const findings = runDeterministicAudit(merged);
+    // Cross-page 12V -> VIN_FILT must catch C1 (6.3V) on Page 2
+    expect(findings.some((f) => f.id === 'CAP-DERATE-C1')).toBe(true);
+    // Cross-page I2C_SDA pull-up on Page 1 must prevent false positive on Page 2
+    expect(findings.some((f) => f.category === 'OPEN_DRAIN_PULLUP')).toBe(false);
+  });
+
+  it('discovers all .esch2 pages in a multi-page .eprj3 project directory', () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'lceda-guard-mp-'));
+    try {
+      const schDir = path.join(tmpRoot, 'sch', 'Schematic1');
+      mkdirSync(schDir, { recursive: true });
+      writeFileSync(path.join(tmpRoot, 'demo.eprj3'), '{}', 'utf8');
+      writeFileSync(path.join(schDir, 'P2.esch2'), '', 'utf8');
+      writeFileSync(path.join(schDir, 'P1.esch2'), '', 'utf8');
+
+      const resolved = resolveTargetFiles(tmpRoot);
+      expect(resolved.esch2Paths.map((p) => path.basename(p))).toEqual(['P1.esch2', 'P2.esch2']);
+      expect(path.basename(resolved.esch2Path)).toBe('P1.esch2');
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

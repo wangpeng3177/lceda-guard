@@ -31,7 +31,7 @@
 .eprj3 / .esch2 (+ 可选 Datasheet 摘录)
   ├─> src/eda/detector.ts     自动探测本地 lceda-pro (v4.1.70+) 路径、doctor 与运行模式
   ├─> src/eda/session.ts      独立 --headless true 会话封装，退出自动 --destroy，不碰用户窗口
-  ├─> src/eda/extractor.ts    解析 .esch2 源数据与引脚几何，配合 src/engine/power-tree.ts 推导供电轨
+  ├─> src/eda/extractor.ts    解析单页/多页 .esch2 源数据、合并跨页网络，配合 power-tree.ts 推导供电轨
   ├─> src/engine/rule-auditor.ts   11 类确定性电路拓扑与参数规则
   ├─> src/engine/llm-auditor.ts    多厂商 OpenAI 兼容接口 + Datasheet 证据门槛（缺资料不误报，列为待确认）
   ├─> src/eda/repairer.ts     调用 SCH_Source* 补件/改属性/改标签/画框，等待落盘与画布一致后过检 DRC
