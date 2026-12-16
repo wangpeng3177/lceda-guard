@@ -55,8 +55,9 @@ export function renderMarkdownReport(report: AuditReport, reportDir?: string): s
     }
   }
 
+  let nextSection = 3;
   if (report.unverifiedComponents && report.unverifiedComponents.length > 0) {
-    lines.push(`## 3. 资料缺失待人工确认器件 (${report.unverifiedComponents.length} 项)`);
+    lines.push(`## ${nextSection++}. 资料缺失待人工确认器件 (${report.unverifiedComponents.length} 项)`);
     lines.push('');
     lines.push(`| 位号 | 型号 | 说明 |`);
     lines.push(`| :--- | :--- | :--- |`);
@@ -68,7 +69,7 @@ export function renderMarkdownReport(report: AuditReport, reportDir?: string): s
 
   if (report.repairSummary) {
     const rs = report.repairSummary;
-    lines.push(`## 3. SCH_Source* 自动修复与闭环核验结果`);
+    lines.push(`## ${nextSection++}. SCH_Source* 自动修复与复核结果`);
     lines.push('');
     lines.push(`- **自动修复动作执行数**: **${rs.appliedCount}** 项 ｜ **画布坐标高亮批注数**: **${rs.annotatedCount}** 处`);
     lines.push(`- **源数据落盘屏障 (\`waitForPersistReady\`)**: \`${rs.persistReady}\``);
@@ -117,26 +118,55 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
       ? path.relative(reportDir, report.repairSummary.afterScreenshotPath).replace(/\\/g, '/')
       : report.repairSummary?.afterScreenshotPath;
 
+  const sevCounts: Record<string, number> = { ALL: report.findings.length, CRITICAL: 0, ERROR: 0, WARNING: 0, INFO: 0 };
+  for (const f of report.findings) {
+    sevCounts[f.severity] = (sevCounts[f.severity] ?? 0) + 1;
+  }
+
+  const unverifiedList = report.unverifiedComponents ?? [];
+  const hasBothShots = Boolean(beforeRel && afterRel);
+
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LCEDA-Guard 审查报告 - ${escapeHtml(report.projectSummary.projectName)}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 32px; line-height: 1.6; }
-    .container { max-width: 1120px; margin: 0 auto; }
-    .header { background: linear-gradient(135deg, #1e293b, #0f172a); border: 1px solid #334155; border-radius: 16px; padding: 24px 28px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-    .score-ring { font-size: 36px; font-weight: 800; color: ${report.score >= 90 ? '#22c55e' : report.score >= 60 ? '#f59e0b' : '#ef4444'}; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px 24px; margin-bottom: 20px; }
-    h1, h2, h3 { margin-top: 0; color: #f8fafc; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #334155; font-size: 14px; }
-    th { color: #94a3b8; }
-    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; }
-    .finding { border-left: 4px solid #ef4444; padding-left: 16px; margin-bottom: 18px; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 28px 20px; line-height: 1.6; }
+    .container { max-width: 1140px; margin: 0 auto; }
+    .header { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 22px 26px; display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+    .meta { color: #cbd5e1; font-size: 13px; margin-top: 6px; }
+    .score-ring { font-size: 34px; font-weight: 700; color: ${report.score >= 90 ? '#22c55e' : report.score >= 60 ? '#f59e0b' : '#ef4444'}; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px 24px; margin-bottom: 18px; }
+    h1, h2, h3, h4 { margin-top: 0; color: #f8fafc; }
+    h1 { font-size: 22px; margin-bottom: 4px; }
+    h2 { font-size: 17px; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #334155; font-size: 14px; }
+    th { color: #94a3b8; font-weight: 600; }
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; vertical-align: middle; margin-right: 6px; }
+    .tag { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 12px; background: #0f172a; color: #94a3b8; border: 1px solid #334155; margin-left: 6px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .filter-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .filter-btn { background: #0f172a; color: #cbd5e1; border: 1px solid #334155; border-radius: 6px; padding: 5px 11px; font-size: 13px; cursor: pointer; }
+    .filter-btn:hover { border-color: #64748b; }
+    .filter-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .search-input { background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 6px 11px; font-size: 13px; min-width: 240px; outline: none; }
+    .search-input:focus { border-color: #38bdf8; }
+    .filter-status { color: #94a3b8; font-size: 13px; margin-bottom: 12px; }
+    .finding { border-left: 4px solid #ef4444; background: #0f172a; border-radius: 0 8px 8px 0; padding: 14px 16px; margin-bottom: 12px; }
+    .finding.hidden { display: none; }
+    .finding p { margin: 6px 0; font-size: 14px; }
     .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+    .shots.single { grid-template-columns: 1fr; }
+    .shot-pane.hidden { display: none; }
     .shots img { width: 100%; border-radius: 8px; border: 1px solid #475569; background: #fff; }
-    code { background: #0f172a; padding: 2px 6px; border-radius: 4px; color: #38bdf8; }
+    code { background: #0f172a; padding: 2px 6px; border-radius: 4px; color: #38bdf8; font-size: 13px; }
+    .empty-tip { color: #94a3b8; font-size: 14px; display: none; }
+    .empty-tip.visible { display: block; }
+    @media (max-width: 760px) { .shots { grid-template-columns: 1fr; } .search-input { width: 100%; } }
   </style>
 </head>
 <body>
@@ -144,7 +174,15 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
     <div class="header">
       <div>
         <h1>LCEDA-Guard 原理图审查报告</h1>
-        <div>工程：<code>${escapeHtml(report.projectSummary.projectName)}</code> ｜ 客户端：<code>${escapeHtml(report.edaClientVersion)} (${escapeHtml(report.edaRunMode)})</code> ｜ 模型：<code>${escapeHtml(report.llmProviderUsed ?? '离线规则引擎')}</code></div>
+        <div class="meta">
+          工程：<code>${escapeHtml(report.projectSummary.projectName)}</code>
+          （<code>${escapeHtml(report.projectSummary.schematicName)} / ${escapeHtml(report.projectSummary.pageName)}</code>）
+          ｜ 器件 ${report.projectSummary.componentCount} 个，网络 ${report.projectSummary.netCount} 条
+        </div>
+        <div class="meta">
+          客户端：<code>${escapeHtml(report.edaClientVersion)} (${escapeHtml(report.edaRunMode)})</code>
+          ｜ 引擎：<code>${escapeHtml(report.llmProviderUsed ? `${report.llmProviderUsed} (${report.llmModelUsed ?? ''})` : '离线规则引擎')}</code>
+        </div>
       </div>
       <div style="text-align:right">
         <div class="score-ring">${report.score} / 100</div>
@@ -154,7 +192,10 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
 
     <div class="card">
       <h2>电源树电压推导</h2>
-      <table>
+      ${
+        report.projectSummary.inferredPowerRails.length === 0
+          ? '<p style="color:#94a3b8">未识别到显式供电网络。</p>'
+          : `<table>
         <thead><tr><th>网络名称</th><th>标称电压</th><th>传导与稳压依据</th></tr></thead>
         <tbody>
           ${report.projectSummary.inferredPowerRails
@@ -164,39 +205,89 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
             )
             .join('')}
         </tbody>
-      </table>
+      </table>`
+      }
     </div>
 
-    <div class="card">
+    <div class="card" id="findings-section">
       <h2>检出问题 (${report.findings.length} 项)</h2>
       ${
         report.findings.length === 0
           ? '<p style="color:#4ade80;font-weight:600">当前规则集下未发现明显电气隐患。</p>'
-          : report.findings
-              .map(
-                (f) => `<div class="finding" style="border-left-color:${sevColor(f.severity)}">
-            <h3><span class="badge" style="background:${sevColor(f.severity)}">${escapeHtml(f.severity)}</span> ${escapeHtml(f.title)}</h3>
+          : `<div class="toolbar">
+        <div class="filter-group" role="group" aria-label="严重级别筛选">
+          <button type="button" class="filter-btn active" data-sev="ALL">全部 (${sevCounts.ALL})</button>
+          <button type="button" class="filter-btn" data-sev="CRITICAL">CRITICAL (${sevCounts.CRITICAL})</button>
+          <button type="button" class="filter-btn" data-sev="ERROR">ERROR (${sevCounts.ERROR})</button>
+          <button type="button" class="filter-btn" data-sev="WARNING">WARNING (${sevCounts.WARNING})</button>
+          <button type="button" class="filter-btn" data-sev="INFO">INFO (${sevCounts.INFO})</button>
+        </div>
+        <input type="search" id="finding-search" class="search-input" placeholder="按位号 / 网络 / 标题搜索，例如 U1、3V3" />
+      </div>
+      <div class="filter-status" id="filter-status">显示 ${report.findings.length} / ${report.findings.length} 项</div>
+      <div id="findings-list">
+      ${report.findings
+        .map((f) => {
+          const searchBlob = `${f.title} ${f.category} ${f.designators.join(' ')} ${f.nets.join(' ')} ${f.evidence}`.toLowerCase();
+          return `<div class="finding" data-severity="${escapeHtml(f.severity)}" data-search="${escapeHtml(searchBlob)}" style="border-left-color:${sevColor(f.severity)}">
+            <h3>
+              <span class="badge" style="background:${sevColor(f.severity)}">${escapeHtml(f.severity)}</span>
+              ${escapeHtml(f.title)}
+              <span class="tag">${escapeHtml(f.category)}</span>
+              <span class="tag">${f.autoFixable ? '可自动修复' : '人工复核'}</span>
+            </h3>
             <p><strong>关联器件/网络：</strong><code>${escapeHtml(f.designators.join(', '))}</code> / <code>${escapeHtml(f.nets.join(', '))}</code></p>
             <p><strong>拓扑证据：</strong>${escapeHtml(f.evidence)}</p>
             <p><strong>手册依据：</strong><em>${escapeHtml(f.datasheetReference)}</em></p>
-            <p><strong>修复方案：</strong>${escapeHtml(f.suggestion)}</p>
-          </div>`
-              )
-              .join('')
+            <p><strong>修复建议：</strong>${escapeHtml(f.suggestion)}</p>
+          </div>`;
+        })
+        .join('')}
+      </div>
+      <p id="empty-filter-tip" class="empty-tip">当前筛选条件下没有匹配项。</p>`
       }
     </div>
 
     ${
+      unverifiedList.length > 0
+        ? `<div class="card" id="unverified-section">
+      <h2>资料缺失待人工确认器件 (${unverifiedList.length} 项)</h2>
+      <p style="color:#94a3b8;font-size:13px;margin-top:0">以下器件不在内置参数库中且未挂载 Datasheet，未凭猜测报违规，请人工核对供电电压与引脚定义。</p>
+      <table>
+        <thead><tr><th>位号</th><th>型号</th><th>说明</th></tr></thead>
+        <tbody>
+          ${unverifiedList
+            .map(
+              (u) =>
+                `<tr><td><code>${escapeHtml(u.designator)}</code></td><td><code>${escapeHtml(u.name)}</code></td><td>${escapeHtml(u.reason)}</td></tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>`
+        : ''
+    }
+
+    ${
       report.repairSummary
-        ? `<div class="card">
-      <h2>SCH_Source 自动修复与校验</h2>
+        ? `<div class="card" id="repair-section">
+      <h2>SCH_Source 自动修复与复核</h2>
       <p>已自动修复 <strong>${report.repairSummary.appliedCount}</strong> 项 ｜ 画布高亮批注 <strong>${report.repairSummary.annotatedCount}</strong> 处 ｜ 修复后 DRC 违规数：<strong>${report.repairSummary.postRepairDrcViolationCount}</strong> ｜ 源码流校验：<strong>${report.repairSummary.formatValidateOk !== false ? 'PASS' : 'CHECK'}</strong></p>
       <ul>${report.repairSummary.actionsExecuted.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>
       ${
         beforeRel || afterRel
-          ? `<div class="shots">
-        ${beforeRel ? `<div><h4>修复前原理图</h4><img src="${escapeHtml(beforeRel)}" alt="Before" /></div>` : ''}
-        ${afterRel ? `<div><h4>自动修复与批注后原理图</h4><img src="${escapeHtml(afterRel)}" alt="After" /></div>` : ''}
+          ? `${
+              hasBothShots
+                ? `<div class="filter-group" id="shot-switcher" style="margin-top:12px">
+        <button type="button" class="filter-btn active" data-view="split">并排对比</button>
+        <button type="button" class="filter-btn" data-view="before">仅看修复前</button>
+        <button type="button" class="filter-btn" data-view="after">仅看修复后</button>
+      </div>`
+                : ''
+            }
+      <div class="shots" id="shots-grid">
+        ${beforeRel ? `<div class="shot-pane" data-pane="before"><h4>修复前原理图</h4><img src="${escapeHtml(beforeRel)}" alt="Before" /></div>` : ''}
+        ${afterRel ? `<div class="shot-pane" data-pane="after"><h4>修复与批注后原理图</h4><img src="${escapeHtml(afterRel)}" alt="After" /></div>` : ''}
       </div>`
           : ''
       }
@@ -204,6 +295,57 @@ export function renderHtmlReport(report: AuditReport, reportDir?: string): strin
         : ''
     }
   </div>
+  <script>
+    (function () {
+      var activeSev = 'ALL';
+      var buttons = document.querySelectorAll('#findings-section .filter-btn');
+      var searchInput = document.getElementById('finding-search');
+      var cards = document.querySelectorAll('#findings-list .finding');
+      var statusEl = document.getElementById('filter-status');
+      var emptyTip = document.getElementById('empty-filter-tip');
+
+      function applyFilter() {
+        var q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        var shown = 0;
+        cards.forEach(function (el) {
+          var sevOk = activeSev === 'ALL' || el.getAttribute('data-severity') === activeSev;
+          var text = el.getAttribute('data-search') || '';
+          var queryOk = !q || text.indexOf(q) !== -1;
+          var visible = sevOk && queryOk;
+          el.classList.toggle('hidden', !visible);
+          if (visible) shown++;
+        });
+        if (statusEl) statusEl.textContent = '显示 ' + shown + ' / ' + cards.length + ' 项';
+        if (emptyTip) emptyTip.classList.toggle('visible', shown === 0);
+      }
+
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeSev = btn.getAttribute('data-sev') || 'ALL';
+          buttons.forEach(function (b) { b.classList.toggle('active', b === btn); });
+          applyFilter();
+        });
+      });
+      if (searchInput) {
+        searchInput.addEventListener('input', applyFilter);
+      }
+
+      var shotBtns = document.querySelectorAll('#shot-switcher .filter-btn');
+      var shotsGrid = document.getElementById('shots-grid');
+      var panes = document.querySelectorAll('#shots-grid .shot-pane');
+      shotBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var mode = btn.getAttribute('data-view') || 'split';
+          shotBtns.forEach(function (b) { b.classList.toggle('active', b === btn); });
+          if (shotsGrid) shotsGrid.classList.toggle('single', mode !== 'split');
+          panes.forEach(function (p) {
+            var pane = p.getAttribute('data-pane');
+            p.classList.toggle('hidden', mode !== 'split' && pane !== mode);
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }

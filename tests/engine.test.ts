@@ -6,7 +6,8 @@ import { mergeSchematicGraphs, resolveTargetFiles } from '../src/eda/extractor.j
 import { inferPowerTree } from '../src/engine/power-tree.js';
 import { runDeterministicAudit } from '../src/engine/rule-auditor.js';
 import { evaluateDatasheetConstraintsDeterministically } from '../src/engine/llm-auditor.js';
-import { SchematicGraph } from '../src/engine/types.js';
+import { renderHtmlReport, renderMarkdownReport } from '../src/report/reporter.js';
+import { AuditReport, SchematicGraph } from '../src/engine/types.js';
 
 function makeGraph(partial: Partial<SchematicGraph>): SchematicGraph {
   const base: SchematicGraph = {
@@ -831,5 +832,87 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
     }
+  });
+
+  it('renders interactive HTML report with severity filters, search, unverified group, and screenshot switcher', () => {
+    const sampleReport: AuditReport = {
+      toolVersion: '0.3.0',
+      timestamp: '2026-12-16T14:30:00.000Z',
+      edaClientVersion: '4.1.126.e878aa07',
+      edaRunMode: 'ONLINE',
+      llmProviderUsed: null,
+      llmModelUsed: null,
+      projectSummary: {
+        projectName: 'demo-<board>',
+        projectUuid: 'proj-demo',
+        schematicName: 'Schematic1',
+        pageName: 'P1, P2 (2 页)',
+        componentCount: 8,
+        netCount: 12,
+        inferredPowerRails: [{ netName: '12V', nominalVoltage: 12, sourceDescription: '12V 输入' }],
+      },
+      status: 'FAIL_WITH_RISKS',
+      score: 64,
+      findings: [
+        {
+          id: 'OV-REG-U1',
+          category: 'POWER_TREE_OVER_VOLTAGE',
+          severity: 'CRITICAL',
+          title: 'U1 超压',
+          designators: ['U1'],
+          nets: ['12V'],
+          evidence: 'VIN=12V > 6V',
+          datasheetReference: 'ME6211 Max 6V',
+          suggestion: '换高压 LDO',
+          detectedBy: 'deterministic-graph',
+          autoFixable: false,
+          repairActions: [],
+        },
+        {
+          id: 'MOS-GATE-Q1',
+          category: 'MOSFET_GATE_BIAS',
+          severity: 'WARNING',
+          title: 'Q1 栅极缺下拉',
+          designators: ['Q1'],
+          nets: ['LED_EN'],
+          evidence: 'GPIO 直驱无下拉',
+          datasheetReference: 'AN11158',
+          suggestion: '补 10k 下拉',
+          detectedBy: 'deterministic-graph',
+          autoFixable: true,
+          repairActions: [],
+        },
+      ],
+      unverifiedComponents: [
+        { designator: 'U9', name: 'MYSTERY_IC', reason: '未在内置库中且未挂载 Datasheet' },
+      ],
+      repairSummary: {
+        appliedCount: 1,
+        annotatedCount: 2,
+        persistReady: true,
+        canvasConsistent: true,
+        postRepairDrcPassed: true,
+        postRepairDrcViolationCount: 0,
+        formatValidateOk: true,
+        beforeScreenshotPath: '/tmp/out/before.png',
+        afterScreenshotPath: '/tmp/out/after.png',
+        actionsExecuted: ['补 Q1 栅极下拉电阻'],
+      },
+    };
+
+    const html = renderHtmlReport(sampleReport, '/tmp/out');
+    expect(html).toContain('demo-&lt;board&gt;');
+    expect(html).toContain('data-sev="CRITICAL">CRITICAL (1)');
+    expect(html).toContain('data-sev="WARNING">WARNING (1)');
+    expect(html).toContain('id="finding-search"');
+    expect(html).toContain('id="unverified-section"');
+    expect(html).toContain('MYSTERY_IC');
+    expect(html).toContain('id="shot-switcher"');
+    expect(html).toContain('src="before.png"');
+    expect(html).toContain('src="after.png"');
+
+    const md = renderMarkdownReport(sampleReport, '/tmp/out');
+    expect(md).toContain('## 3. 资料缺失待人工确认器件 (1 项)');
+    expect(md).toContain('## 4. SCH_Source* 自动修复与复核结果');
   });
 });
