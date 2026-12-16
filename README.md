@@ -128,7 +128,7 @@ npm run verify:acceptance
 }
 ```
 
-根目录同时提供了 [SKILL.md](./SKILL.md) 供支持 Skill 协议的 Agent 加载。
+根目录同时提供了 [SKILL.md](./SKILL.md) 供支持 Skill 协议的 Agent 加载，各客户端配置步骤与 MCP 工具说明见 [docs/AGENT_USAGE.md](./docs/AGENT_USAGE.md)。
 
 ---
 
