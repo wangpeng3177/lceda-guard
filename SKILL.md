@@ -34,7 +34,10 @@ npx tsx src/cli.ts audit <path/to/project> -d <path/to/datasheet.md> -o artifact
 # 4. 自动修复 + 画布标注框 + DRC/format validate 复核 + 修复前后 PNG
 npx tsx src/cli.ts fix <path/to/project> -o artifacts/fixed
 
-# 5. 运行全量验收（7 组硬件工程 + 3 组异常容错，需打开嘉立创EDA桌面端）
+# 5. 汇总验收/实测/多模型结果，生成立项目标完成情况简述草稿
+npm run summary
+
+# 6. 运行全量验收（7 组硬件工程 + 3 组异常容错，需打开嘉立创EDA桌面端）
 npm run verify:acceptance
 ```
 

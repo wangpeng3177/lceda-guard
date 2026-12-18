@@ -6,6 +6,7 @@ import { detectEdaClient } from './eda/detector.js';
 import { GuardInputError } from './eda/extractor.js';
 import { runAuditWorkflow, TOOL_VERSION } from './index.js';
 import { startMcpStdioServer } from './mcp/server.js';
+import { generateSubmissionSummaryFromFiles } from './report/summary.js';
 
 const program = new Command();
 
@@ -119,6 +120,31 @@ program
         return { report, repairedEsch2Path };
       },
     });
+  });
+
+program
+  .command('summary')
+  .description('汇总验收结果、真实工程实测与多模型测试记录，生成立项目标完成情况简述草稿')
+  .option('-a, --acceptance <file>', '验收汇总 JSON 路径', 'docs/evidence/acceptance-summary.json')
+  .option('-r, --real-world <file>', '真实工程实测记录路径', 'docs/REAL_WORLD_RESULTS.md')
+  .option('-m, --models <file>', '多模型兼容性测试结果 JSON 路径', 'artifacts/model-compatibility.json')
+  .option('-o, --out <file>', '输出 Markdown 简述路径', 'docs/SUBMISSION_SUMMARY.md')
+  .action((opts: { acceptance: string; realWorld: string; models: string; out: string }) => {
+    try {
+      const res = generateSubmissionSummaryFromFiles({
+        acceptancePath: opts.acceptance,
+        realWorldPath: opts.realWorld,
+        modelsPath: opts.models,
+        outputPath: opts.out,
+      });
+      console.log(`[LCEDA-Guard] 已生成立项目标完成情况简述 (${res.charCount} 字) -> ${res.outputPath}`);
+      console.log(
+        `  数据源: acceptance=${res.sources.acceptance ? '已读取' : '缺失'}, realWorld=${res.sources.realWorld ? '已读取' : '未提供'}, models=${res.sources.models ? '已读取' : '未提供'}`
+      );
+    } catch (err) {
+      console.error(`[生成简述失败] ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
   });
 
 program.parseAsync(process.argv);

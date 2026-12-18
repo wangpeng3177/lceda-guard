@@ -83,10 +83,13 @@ npx tsx src/cli.ts fix examples/case-04-datasheet-margin \
   -d examples/case-04-datasheet-margin/SY8089_Datasheet_Excerpt.md \
   -o artifacts/case-04
 
-# 4. 跑单元测试（不依赖打开 EDA 客户端）
+# 4. 汇总验收、实测与多模型结果，生成立项目标完成情况简述草稿
+npm run summary
+
+# 5. 跑单元测试（不依赖打开 EDA 客户端）
 npm test
 
-# 5. 跑全量 10 组验收测试（需打开嘉立创EDA专业版）
+# 6. 跑全量 10 组验收测试（需打开嘉立创EDA专业版）
 npm run verify:acceptance
 ```
 

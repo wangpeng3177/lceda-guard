@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T06:52:57.886Z",
+  "generatedAt": "2026-12-18T12:34:49.285Z",
   "totalCases": 10,
   "passedCases": 10,
   "weightedCompletionRatePercent": 100,
@@ -150,7 +150,7 @@
       "passed": true,
       "details": {
         "version": "4.1.126.e878aa07",
-        "runMode": "HALF_OFFLINE",
+        "runMode": "ONLINE",
         "connected": true
       }
     },

@@ -13,6 +13,7 @@
     "detect": "tsx src/cli.ts detect",
     "audit": "tsx src/cli.ts audit",
     "fix": "tsx src/cli.ts fix",
+    "summary": "tsx src/cli.ts summary",
     "build:benchmarks": "tsx scripts/build-benchmark-boards.ts",
     "verify:acceptance": "tsx scripts/verify-acceptance.ts",
     "bench:models": "tsx scripts/bench-models.ts",
