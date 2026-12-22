@@ -936,5 +936,198 @@ export function runDeterministicAudit(graph: SchematicGraph): AuditFinding[] {
     });
   }
 
+  // -------------------------------------------------------------------------
+  // 10. MCU Analog / ADC Input Over-Voltage Check (> VDDA + 0.3V)
+  //     Checks resistive voltage dividers (direct or via 1-hop RC filter resistor)
+  //     and direct high-rail connections on explicit ADC/AIN or PA0~PA7 pins.
+  // -------------------------------------------------------------------------
+  const ADC_MCU_PATTERN = /STM32|GD32|CH32|ESP32|RP2040|NRF52|ATMEGA|\bMCU\b|MCU_GENERIC/i;
+  const EXPLICIT_ADC_PIN = /(?:^|[/_(\s-])(?:ADC\d*(?:_?IN\d*)?|AIN\d*|AN\d+|VSENSE)(?:$|[/)_\s-])|^A\d{1,2}$/i;
+  const MULTIPLEX_ADC_PIN = /^(?:PA[0-7]|PB[01]|PC[0-5])(?:$|[/_(\s-])/i;
+  const EXPLICIT_ADC_NET = /(?:^|_)(?:ADC\d*|AIN\d*|VSENSE|V_SENSE|VBAT_SENSE|VIN_SENSE|VMON)(?:$|\d|_)/i;
+  const NON_ADC_PIN_SKIP = /^(?:VDD|VCC|VSS|GND|VDDA|VSSA|AVDD|AVCC|NRST|RESET|RST|BOOT\d*|OSC|XTAL|TX|RX|SDA|SCL|SWDIO|SWCLK)/i;
+
+  const resolveMcuVdda = (comp: SchematicComponentNode): { voltage: number; netName: string } => {
+    const analogSupply = comp.pins.find(
+      (p) => /^(VDDA|AVDD|AVCC|VREF\+?|ADC_VDD)$/i.test(p.pinName) && p.netName && (graph.powerRails[p.netName]?.nominalVoltage ?? 0) > 0
+    );
+    if (analogSupply?.netName) {
+      return { voltage: graph.powerRails[analogSupply.netName].nominalVoltage, netName: analogSupply.netName };
+    }
+    const digitalSupply = comp.pins.find(
+      (p) => /^(VDD(?:_\d+)?|VCC|VDDIO)$/i.test(p.pinName) && p.netName && (graph.powerRails[p.netName]?.nominalVoltage ?? 0) > 0
+    );
+    if (digitalSupply?.netName) {
+      return { voltage: graph.powerRails[digitalSupply.netName].nominalVoltage, netName: digitalSupply.netName };
+    }
+    return {
+      voltage: graph.powerRails[defaultLogicRail]?.nominalVoltage ?? 3.3,
+      netName: defaultLogicRail,
+    };
+  };
+
+  interface DividerMatch {
+    vDiv: number;
+    dividerNet: string;
+    rTop: { comp: SchematicComponentNode; ohms: number; railNet: string; railVoltage: number };
+    rBot: { comp: SchematicComponentNode; ohms: number };
+  }
+
+  const findResistiveDivider = (targetNet: string): DividerMatch | null => {
+    const members = graph.nets[targetNet] ?? [];
+    const tops: DividerMatch['rTop'][] = [];
+    const bots: DividerMatch['rBot'][] = [];
+
+    for (const m of members) {
+      const rc = compById.get(m.primitiveId);
+      if (!rc || !/^R\d+$/i.test(rc.designator) || rc.pins.length !== 2) continue;
+      const ohms = parseResistanceOhms(rc.value || rc.name);
+      if (!ohms || ohms <= 0) continue;
+      const otherPin = rc.pins.find((p) => p.pinNumber !== m.pinNumber);
+      if (!otherPin?.netName) continue;
+
+      if (isGroundNet(otherPin.netName)) {
+        bots.push({ comp: rc, ohms });
+      } else {
+        const rail = graph.powerRails[otherPin.netName];
+        if (rail && rail.nominalVoltage > 0) {
+          tops.push({ comp: rc, ohms, railNet: rail.netName, railVoltage: rail.nominalVoltage });
+        }
+      }
+    }
+
+    if (tops.length === 0 || bots.length === 0) return null;
+    // Pick the highest upstream rail when multiple pull paths exist
+    tops.sort((a, b) => b.railVoltage - a.railVoltage);
+    const rTop = tops[0];
+    const rBot = bots.find((b) => b.comp.primitiveId !== rTop.comp.primitiveId);
+    if (!rBot) return null;
+
+    const vDiv = rTop.railVoltage * (rBot.ohms / (rTop.ohms + rBot.ohms));
+    return { vDiv, dividerNet: targetNet, rTop, rBot };
+  };
+
+  for (const comp of graph.components) {
+    const label = `${comp.value} ${comp.name} ${comp.manufacturerPart ?? ''}`;
+    if (!ADC_MCU_PATTERN.test(label)) continue;
+
+    const vdda = resolveMcuVdda(comp);
+    const maxAllowed = vdda.voltage + 0.3;
+
+    for (const pin of comp.pins) {
+      if (!pin.netName || /^\$?UNCONNECTED/i.test(pin.netName) || isGroundNet(pin.netName)) continue;
+      if (NON_ADC_PIN_SKIP.test(pin.pinName)) continue;
+
+      const isExplicitPin = EXPLICIT_ADC_PIN.test(pin.pinName);
+      const isMuxPin = MULTIPLEX_ADC_PIN.test(pin.pinName);
+      const isAdcNet = EXPLICIT_ADC_NET.test(pin.netName);
+      if (!isExplicitPin && !isMuxPin && !isAdcNet) continue;
+
+      let divider = findResistiveDivider(pin.netName);
+      let seriesFilterComp: SchematicComponentNode | null = null;
+
+      // Follow one series filter resistor (e.g. divider -> R_series -> ADC pin with C_filter to GND)
+      if (!divider) {
+        for (const m of graph.nets[pin.netName] ?? []) {
+          const rc = compById.get(m.primitiveId);
+          if (!rc || !/^R\d+$/i.test(rc.designator) || rc.pins.length !== 2) continue;
+          const midNet = rc.pins.find((p) => p.pinNumber !== m.pinNumber)?.netName;
+          if (!midNet || isGroundNet(midNet) || graph.powerRails[midNet]) continue;
+          const hopDivider = findResistiveDivider(midNet);
+          if (hopDivider) {
+            divider = hopDivider;
+            seriesFilterComp = rc;
+            break;
+          }
+        }
+      }
+
+      if (divider) {
+        if (divider.vDiv > maxAllowed + 1e-6) {
+          const safeTargetV = vdda.voltage * 0.9;
+          const minRtopOhms = divider.rBot.ohms * (divider.rTop.railVoltage / safeTargetV - 1);
+          const recRtopStr =
+            minRtopOhms >= 1000 ? `${(minRtopOhms / 1000).toFixed(1)}kΩ` : `${Math.ceil(minRtopOhms)}Ω`;
+          const viaSeries = seriesFilterComp ? `经滤波电阻 ${seriesFilterComp.designator} ` : '';
+          const designators = [
+            comp.designator,
+            divider.rTop.comp.designator,
+            divider.rBot.comp.designator,
+            ...(seriesFilterComp ? [seriesFilterComp.designator] : []),
+          ];
+          const nets = Array.from(new Set([pin.netName, divider.dividerNet, divider.rTop.railNet]));
+          const box = buildAnnotationBox(
+            comp,
+            `[CRITICAL] ${comp.designator}.${pin.pinName} 超量程 (${divider.vDiv.toFixed(2)}V>${maxAllowed.toFixed(1)}V)`
+          );
+
+          findings.push({
+            id: `ADC-OV-${comp.designator}-${pin.pinName || pin.pinNumber}`,
+            category: 'ADC_INPUT_OVERVOLTAGE',
+            severity: 'CRITICAL',
+            title: `${comp.designator} 模拟输入 ${pin.pinName || pin.pinNumber} 分压电压 ${divider.vDiv.toFixed(2)}V 超过 VDDA+0.3V (${maxAllowed.toFixed(2)}V)`,
+            designators,
+            nets,
+            evidence: `${divider.rTop.railNet} (${divider.rTop.railVoltage}V) 经分压电阻 ${divider.rTop.comp.designator} (${divider.rTop.comp.value}) 与 ${divider.rBot.comp.designator} (${divider.rBot.comp.value}) 分压得到 ${divider.vDiv.toFixed(2)}V，${viaSeries}接入 ${comp.designator}.${pin.pinName}；当前 VDDA (${vdda.netName}) 为 ${vdda.voltage.toFixed(2)}V，超过手册允许上限 ${maxAllowed.toFixed(2)}V。`,
+            datasheetReference: `${comp.value || comp.name} Datasheet Absolute Maximum Ratings: Analog/ADC input pin voltage must stay <= VDDA + 0.3V (${maxAllowed.toFixed(2)}V) to avoid forward-biasing internal ESD clamp diodes.`,
+            suggestion: `保持下分压 ${divider.rBot.comp.designator} (${divider.rBot.comp.value}) 不变时，将上分压 ${divider.rTop.comp.designator} 增大至 ≥ ${recRtopStr}（按 0.9×VDDA = ${safeTargetV.toFixed(2)}V 留裕量），或改大下分压比例并按实际量程重算采样系数。`,
+            detectedBy: 'deterministic-graph',
+            autoFixable: false,
+            repairActions: [
+              {
+                kind: 'ANNOTATE_ONLY',
+                designator: comp.designator,
+                boxX: box.x,
+                boxY: box.y,
+                boxWidth: box.width,
+                boxHeight: box.height,
+                labelText: box.label,
+              },
+            ],
+            annotationBox: box,
+          });
+        }
+        continue;
+      }
+
+      // Without a divider, only explicit ADC/AIN pins or ADC-named nets trigger direct-rail checks
+      // so digital 5V-tolerant GPIOs with pull-up resistors are not flagged.
+      if (!isExplicitPin && !isAdcNet) continue;
+
+      const directRail = graph.powerRails[pin.netName];
+      if (directRail && directRail.nominalVoltage > maxAllowed + 1e-6) {
+        const box = buildAnnotationBox(
+          comp,
+          `[CRITICAL] ${comp.designator}.${pin.pinName} 直连 ${directRail.nominalVoltage}V>${maxAllowed.toFixed(1)}V`
+        );
+        findings.push({
+          id: `ADC-OV-${comp.designator}-${pin.pinName || pin.pinNumber}`,
+          category: 'ADC_INPUT_OVERVOLTAGE',
+          severity: 'CRITICAL',
+          title: `${comp.designator} 模拟输入 ${pin.pinName || pin.pinNumber} 直连 ${directRail.netName} (${directRail.nominalVoltage}V)，超过 VDDA+0.3V (${maxAllowed.toFixed(2)}V)`,
+          designators: [comp.designator],
+          nets: [pin.netName],
+          evidence: `模拟输入引脚 ${comp.designator}.${pin.pinName} 直接连在电源轨 ${directRail.netName} (${directRail.nominalVoltage}V, ${directRail.sourceDescription}) 上且未见分压电阻网络，高于 VDDA+0.3V (${maxAllowed.toFixed(2)}V)。`,
+          datasheetReference: `${comp.value || comp.name} Datasheet Absolute Maximum Ratings: Analog/ADC input pin voltage must stay <= VDDA + 0.3V (${maxAllowed.toFixed(2)}V).`,
+          suggestion: `在 ${directRail.netName} 与 ${comp.designator}.${pin.pinName} 之间增加电阻分压网络（并可加 100nF 对地滤波电容），使满量程输入电压不超过 ${vdda.voltage.toFixed(2)}V。`,
+          detectedBy: 'deterministic-graph',
+          autoFixable: false,
+          repairActions: [
+            {
+              kind: 'ANNOTATE_ONLY',
+              designator: comp.designator,
+              boxX: box.x,
+              boxY: box.y,
+              boxWidth: box.width,
+              boxHeight: box.height,
+              labelText: box.label,
+            },
+          ],
+          annotationBox: box,
+        });
+      }
+    }
+  }
+
   return findings;
 }

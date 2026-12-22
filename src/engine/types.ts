@@ -12,6 +12,7 @@ export type RuleCategory =
   | 'FEEDBACK_DIVIDER_MISMATCH'
   | 'MOSFET_GATE_BIAS'
   | 'INPUT_PROTECTION_MISSING'
+  | 'ADC_INPUT_OVERVOLTAGE'
   | 'DATASHEET_SEMANTIC_VIOLATION';
 
 export interface PinConnection {

@@ -3,7 +3,7 @@ name: lceda-guard
 description: >-
   基于嘉立创EDA专业版 (v4.1.70+) 内置 CLI 与 SCH_Source* 接口的原理图电气语义审查与自动修复 Skill。
   适用于投板前检查本地 .eprj3 / .esch2 工程（含多页原理图）的 Type-C CC 下拉、I2C 上拉、电源树耐压与 LDO 压差、
-  反馈分压、UART 同名反接、晶振负载电容、MCU BOOT/NRST 悬空与退耦、MOS 栅极偏置、DC 输入保护及外挂 Datasheet 约束，
+  反馈分压、UART 同名反接、晶振负载电容、MCU BOOT/NRST 悬空与退耦、MOS 栅极偏置、DC 输入保护、ADC 输入超量程及外挂 Datasheet 约束，
   并按需自动补件改参、画布批注及复核 DRC。
 ---
 

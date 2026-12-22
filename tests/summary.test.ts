@@ -14,8 +14,10 @@ describe('Submission summary generator', () => {
     const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'lceda-summary-'));
     try {
       const outPath = path.join(tmpDir, 'SUBMISSION_SUMMARY.md');
+      const acceptancePath = path.resolve('docs/evidence/acceptance-summary.json');
+      const acc = parseAcceptanceSummary(readFileSync(acceptancePath, 'utf8'));
       const res = generateSubmissionSummaryFromFiles({
-        acceptancePath: path.resolve('docs/evidence/acceptance-summary.json'),
+        acceptancePath,
         realWorldPath: path.join(tmpDir, 'MISSING_REAL_WORLD.md'),
         modelsPath: path.join(tmpDir, 'missing-models.json'),
         outputPath: outPath,
@@ -23,7 +25,7 @@ describe('Submission summary generator', () => {
 
       expect(res.sources).toEqual({ acceptance: true, realWorld: false, models: false });
       expect(res.charCount).toBeLessThanOrEqual(1500);
-      expect(res.content).toContain('共 10 项案例通过 10 项');
+      expect(res.content).toContain(`共 ${acc.totalCases} 项案例通过 ${acc.passedCases} 项`);
       expect(res.content).toContain('4.1.126');
       expect(res.content).toContain('暂未检测到多模型联网测试结果');
       expect(res.content).toContain('当前暂无外部工程实测记录');

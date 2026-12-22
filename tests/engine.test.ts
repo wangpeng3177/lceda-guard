@@ -915,4 +915,147 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
     expect(md).toContain('## 3. 资料缺失待人工确认器件 (1 项)');
     expect(md).toContain('## 4. SCH_Source* 自动修复与复核结果');
   });
+
+  it('catches MCU ADC input over-voltage via divider, RC-filtered divider, and direct rail while skipping safe dividers and 5V GPIO pull-ups', () => {
+    const res = (id: string, des: string, value: string, a: string, b: string) => ({
+      primitiveId: id,
+      designator: des,
+      name: 'Resistor',
+      value,
+      x: 200,
+      y: 500,
+      rotation: 0,
+      mirror: false,
+      properties: {},
+      pins: [
+        { pinNumber: '1', pinName: '1', netName: a, x: 190, y: 500 },
+        { pinNumber: '2', pinName: '2', netName: b, x: 210, y: 500 },
+      ],
+    });
+
+    const graph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u1',
+          designator: 'U1',
+          name: 'STM32F103C8T6',
+          value: 'STM32F103C8T6',
+          x: 400,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '9', pinName: 'VDDA', netName: '3V3', x: 350, y: 460 },
+            { pinNumber: '24', pinName: 'VDD_1', netName: '3V3', x: 350, y: 480 },
+            { pinNumber: '10', pinName: 'PA0', netName: 'ADC_12V_OV', x: 350, y: 500 },
+            { pinNumber: '11', pinName: 'PA1', netName: 'ADC_12V_OK', x: 350, y: 520 },
+            { pinNumber: '12', pinName: 'PA2/ADC_IN2', netName: 'ADC_FILT_OV', x: 350, y: 540 },
+            { pinNumber: '13', pinName: 'ADC3', netName: '5V', x: 350, y: 560 },
+            { pinNumber: '15', pinName: 'PA5', netName: 'KEY_5V_PU', x: 350, y: 580 },
+          ],
+        },
+        // PA0: 12V -> 10k / 10k -> 6.0V (> 3.6V)
+        res('r1', 'R1', '10k', '12V', 'ADC_12V_OV'),
+        res('r2', 'R2', '10k', 'ADC_12V_OV', 'GND'),
+        // PA1: 12V -> 33k / 10k -> 2.79V (<= 3.6V)
+        res('r3', 'R3', '33k', '12V', 'ADC_12V_OK'),
+        res('r4', 'R4', '10k', 'ADC_12V_OK', 'GND'),
+        // PA2/ADC_IN2: 12V -> 20k / 10k (4.0V > 3.6V) -> 100R -> ADC_FILT_OV
+        res('r5', 'R5', '20k', '12V', 'DIV_MID'),
+        res('r6', 'R6', '10k', 'DIV_MID', 'GND'),
+        res('r7', 'R7', '100R', 'DIV_MID', 'ADC_FILT_OV'),
+        // PA5: digital GPIO with 10k pull-up to 5V (not a divider, not an ADC pin/net)
+        res('r8', 'R8', '10k', '5V', 'KEY_5V_PU'),
+      ],
+      nets: {
+        '3V3': [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '9', pinName: 'VDDA' },
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '24', pinName: 'VDD_1' },
+        ],
+        '12V': [
+          { designator: 'R1', primitiveId: 'r1', pinNumber: '1', pinName: '1' },
+          { designator: 'R3', primitiveId: 'r3', pinNumber: '1', pinName: '1' },
+          { designator: 'R5', primitiveId: 'r5', pinNumber: '1', pinName: '1' },
+        ],
+        '5V': [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '13', pinName: 'ADC3' },
+          { designator: 'R8', primitiveId: 'r8', pinNumber: '1', pinName: '1' },
+        ],
+        GND: [
+          { designator: 'R2', primitiveId: 'r2', pinNumber: '2', pinName: '2' },
+          { designator: 'R4', primitiveId: 'r4', pinNumber: '2', pinName: '2' },
+          { designator: 'R6', primitiveId: 'r6', pinNumber: '2', pinName: '2' },
+        ],
+        ADC_12V_OV: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '10', pinName: 'PA0' },
+          { designator: 'R1', primitiveId: 'r1', pinNumber: '2', pinName: '2' },
+          { designator: 'R2', primitiveId: 'r2', pinNumber: '1', pinName: '1' },
+        ],
+        ADC_12V_OK: [
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '11', pinName: 'PA1' },
+          { designator: 'R3', primitiveId: 'r3', pinNumber: '2', pinName: '2' },
+          { designator: 'R4', primitiveId: 'r4', pinNumber: '1', pinName: '1' },
+        ],
+        DIV_MID: [
+          { designator: 'R5', primitiveId: 'r5', pinNumber: '2', pinName: '2' },
+          { designator: 'R6', primitiveId: 'r6', pinNumber: '1', pinName: '1' },
+          { designator: 'R7', primitiveId: 'r7', pinNumber: '1', pinName: '1' },
+        ],
+        ADC_FILT_OV: [
+          { designator: 'R7', primitiveId: 'r7', pinNumber: '2', pinName: '2' },
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '12', pinName: 'PA2/ADC_IN2' },
+        ],
+        KEY_5V_PU: [
+          { designator: 'R8', primitiveId: 'r8', pinNumber: '2', pinName: '2' },
+          { designator: 'U1', primitiveId: 'u1', pinNumber: '15', pinName: 'PA5' },
+        ],
+      },
+    });
+
+    const adcFindings = runDeterministicAudit(graph).filter((f) => f.category === 'ADC_INPUT_OVERVOLTAGE');
+    expect(adcFindings.map((f) => f.id).sort()).toEqual([
+      'ADC-OV-U1-ADC3',
+      'ADC-OV-U1-PA0',
+      'ADC-OV-U1-PA2/ADC_IN2',
+    ]);
+    const pa0 = adcFindings.find((f) => f.id === 'ADC-OV-U1-PA0')!;
+    expect(pa0.severity).toBe('CRITICAL');
+    expect(pa0.title).toContain('6.00V');
+    expect(pa0.repairActions[0]?.kind).toBe('ANNOTATE_ONLY');
+
+    // 5V MCU (AVCC = 5V): 4.8V divider on ADC0 is within VDDA + 0.3V (5.3V)
+    const avrGraph = makeGraph({
+      components: [
+        {
+          primitiveId: 'u2',
+          designator: 'U2',
+          name: 'ATMEGA328P',
+          value: 'ATMEGA328P',
+          x: 400,
+          y: 500,
+          rotation: 0,
+          mirror: false,
+          properties: {},
+          pins: [
+            { pinNumber: '20', pinName: 'AVCC', netName: '5V', x: 350, y: 460 },
+            { pinNumber: '23', pinName: 'ADC0', netName: 'SENS_5V', x: 350, y: 500 },
+          ],
+        },
+        res('r10', 'R10', '15k', '12V', 'SENS_5V'),
+        res('r11', 'R11', '10k', 'SENS_5V', 'GND'),
+      ],
+      nets: {
+        '5V': [{ designator: 'U2', primitiveId: 'u2', pinNumber: '20', pinName: 'AVCC' }],
+        '12V': [{ designator: 'R10', primitiveId: 'r10', pinNumber: '1', pinName: '1' }],
+        GND: [{ designator: 'R11', primitiveId: 'r11', pinNumber: '2', pinName: '2' }],
+        SENS_5V: [
+          { designator: 'U2', primitiveId: 'u2', pinNumber: '23', pinName: 'ADC0' },
+          { designator: 'R10', primitiveId: 'r10', pinNumber: '2', pinName: '2' },
+          { designator: 'R11', primitiveId: 'r11', pinNumber: '1', pinName: '1' },
+        ],
+      },
+    });
+    expect(runDeterministicAudit(avrGraph).filter((f) => f.category === 'ADC_INPUT_OVERVOLTAGE')).toHaveLength(0);
+  });
 });
