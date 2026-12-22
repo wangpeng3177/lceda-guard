@@ -1,0 +1,14 @@
+{
+  "format": "eprj3",
+  "name": "case-08-ldo-dropout-mosfet",
+  "friendlyName": "Case08 LDO Dropout MOSFET Gate and DC Input",
+  "createdWith": "4.1.126.e878aa07",
+  "schematics": [
+    {
+      "name": "Schematic1",
+      "pages": [
+        "sch/Schematic1/P1.esch2"
+      ]
+    }
+  ]
+}

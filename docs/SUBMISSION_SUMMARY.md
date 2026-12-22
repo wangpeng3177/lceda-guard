@@ -11,7 +11,7 @@ LCEDA-Guard 基于嘉立创EDA专业版（v4.1.70+）内置 `lceda-pro` CLI，�
 - **G5 多模型适配与实测**：已适配 DeepSeek、OpenAI、Google Gemini、豆包、通义千问、智谱 GLM 及 Ollama；暂未检测到多模型联网测试结果，待配置 API Key 后执行 `npm run bench:models`。
 
 ## 3. 已验证实测结果
-- **基准验收集（`docs/evidence/acceptance-summary.json`，2026-12-18）**：实测嘉立创EDA 4.1.126.e878aa07（ONLINE），共 10 项案例通过 10 项（通过率 100%，达到 80% 验收门槛）。
-  - 功能与防误报用例（Case-01、Case-02、Case-03、Case-04、Case-05、Case-06）：覆盖 Type-C CC 与电容耐压修复、UART 反接与晶振容值修正、I2C 缺上拉补齐、SY8089 外挂手册审查画框、合规基准板 0 误报，以及分压电阻与 STM32 启动/退耦修复。
+- **基准验收集（`docs/evidence/acceptance-summary.json`，2026-12-22）**：实测嘉立创EDA 4.1.126.e878aa07（ONLINE），共 11 项案例通过 11 项（通过率 100%，达到 80% 验收门槛）。
+  - 功能与防误报用例（Case-01、Case-02、Case-03、Case-04、Case-05、Case-06、Case-08）：覆盖 Type-C CC 与电容耐压修复、UART 反接与晶振容值修正、I2C 缺上拉补齐、SY8089 外挂手册审查画框、合规基准板 0 误报，以及分压电阻与 STM32 启动/退耦修复。
   - 负例与边界用例（Case-07、Edge-01、Edge-02、Edge-03）：未知 IC 缺手册 0 误报并列入待确认清单，非法路径拦截、版本探测及无 Key 离线降级（原工程 SHA-256 未改动）均通过。
 - **外部真实工程实测（`docs/REAL_WORLD_RESULTS.md`）**：当前暂无外部工程实测记录，待放入第三方 `.eprj3`/`.epro2` 工程后补充核验。

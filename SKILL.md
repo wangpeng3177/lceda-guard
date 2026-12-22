@@ -37,7 +37,7 @@ npx tsx src/cli.ts fix <path/to/project> -o artifacts/fixed
 # 5. 汇总验收/实测/多模型结果，生成立项目标完成情况简述草稿
 npm run summary
 
-# 6. 运行全量验收（7 组硬件工程 + 3 组异常容错，需打开嘉立创EDA桌面端）
+# 6. 运行全量验收（8 组硬件工程 + 3 组异常容错，需打开嘉立创EDA桌面端）
 npm run verify:acceptance
 ```
 

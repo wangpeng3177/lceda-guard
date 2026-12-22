@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-18T12:34:49.285Z",
-  "totalCases": 10,
-  "passedCases": 10,
+  "generatedAt": "2026-12-22T08:18:29.191Z",
+  "totalCases": 11,
+  "passedCases": 11,
   "weightedCompletionRatePercent": 100,
   "meetsOfficial80PercentGate": true,
   "results": [
@@ -130,6 +130,25 @@
             "name": "MAX485ESA",
             "reason": "未命中内置核对参数表且未挂载对应 Datasheet，已跳过耐压与电气极限推断，待人工确认。"
           }
+        ]
+      }
+    },
+    {
+      "id": "Case-08",
+      "type": "normal",
+      "description": "AMS1117 压差不足 (3.5V->3V3) + GPIO 直驱 AO3400A 缺栅极下拉 + DC-005 输入缺保护",
+      "passed": true,
+      "details": {
+        "initialFindings": [
+          "DROPOUT-U1",
+          "MOS-GATE-Q1",
+          "INPUT-PROT-J1"
+        ],
+        "appliedFixes": 1,
+        "formatValidateOk": true,
+        "remainingFindingsAfterFix": [
+          "DROPOUT-U1",
+          "INPUT-PROT-J1"
         ]
       }
     },

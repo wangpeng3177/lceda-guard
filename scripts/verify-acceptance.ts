@@ -23,7 +23,7 @@ async function main() {
   const artifactsRoot = path.resolve('artifacts', 'acceptance');
   mkdirSync(artifactsRoot, { recursive: true });
 
-  console.log('=== LCEDA-Guard 全量验收 (7 组硬件工程 + 3 组异常容错) ===\n');
+  console.log('=== LCEDA-Guard 全量验收 (8 组硬件工程 + 3 组异常容错) ===\n');
 
   // 1. Case-01: Type-C CC + 12V LDO/Cap Over-voltage -> Audit + Auto-Fix + Re-audit
   {
@@ -253,6 +253,47 @@ async function main() {
       },
     });
     console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-07 | 缺资料负例误报数 ${auditRun.report.findings.length}，待人工确认器件 ${auditRun.report.unverifiedComponents?.length ?? 0} 个`);
+  }
+
+  // 8. Case-08: LDO Dropout Margin + MOSFET Gate Bias + Unprotected DC Input
+  {
+    const target = path.resolve('examples/case-08-ldo-dropout-mosfet');
+    const outDir = path.join(artifactsRoot, 'case-08');
+    const fixRun = await runAuditWorkflow({
+      targetPath: target,
+      outputDir: outDir,
+      performFix: true,
+    });
+    const reAudit = await runAuditWorkflow({
+      targetPath: fixResPath(fixRun.repairedEsch2Path!),
+      preferLiveCli: false,
+      performFix: false,
+    });
+    const hasDropout = fixRun.report.findings.some((f) => f.category === 'LDO_DROPOUT_UNDERVOLTAGE');
+    const hasMos = fixRun.report.findings.some((f) => f.category === 'MOSFET_GATE_BIAS');
+    const hasInputProt = fixRun.report.findings.some((f) => f.category === 'INPUT_PROTECTION_MISSING');
+    const mosCleared = !reAudit.report.findings.some((f) => f.category === 'MOSFET_GATE_BIAS');
+    const ok =
+      hasDropout &&
+      hasMos &&
+      hasInputProt &&
+      (fixRun.report.repairSummary?.appliedCount ?? 0) >= 1 &&
+      fixRun.report.repairSummary?.formatValidateOk === true &&
+      mosCleared;
+
+    results.push({
+      id: 'Case-08',
+      type: 'normal',
+      description: 'AMS1117 压差不足 (3.5V->3V3) + GPIO 直驱 AO3400A 缺栅极下拉 + DC-005 输入缺保护',
+      passed: ok,
+      details: {
+        initialFindings: fixRun.report.findings.map((f) => f.id),
+        appliedFixes: fixRun.report.repairSummary?.appliedCount,
+        formatValidateOk: fixRun.report.repairSummary?.formatValidateOk,
+        remainingFindingsAfterFix: reAudit.report.findings.map((f) => f.id),
+      },
+    });
+    console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-08 | 初始检出 ${fixRun.report.findings.length} 项 -> 自动修复 ${fixRun.report.repairSummary?.appliedCount} 项 -> MOS 栅极缺陷清零`);
   }
 
   // 6. Edge-01: Invalid / Missing File Intercept

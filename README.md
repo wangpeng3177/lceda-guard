@@ -89,7 +89,7 @@ npm run summary
 # 5. 跑单元测试（不依赖打开 EDA 客户端）
 npm test
 
-# 6. 跑全量 10 组验收测试（需打开嘉立创EDA专业版）
+# 6. 跑全量 11 组验收测试（需打开嘉立创EDA专业版）
 npm run verify:acceptance
 ```
 
@@ -97,7 +97,7 @@ npm run verify:acceptance
 
 ## 内置测试案例（`examples/`）
 
-仓库自带 7 组由嘉立创EDA专业版 `v4.1.126` 导出的 `.eprj3` 工程，均已通过 `lceda-pro format validate`：
+仓库自带 8 组由嘉立创EDA专业版 `v4.1.126` 导出的 `.eprj3` 工程，均已通过 `lceda-pro format validate`：
 
 | 案例目录 | 场景说明 | 复现命令 | 预期结果 |
 | :--- | :--- | :--- | :--- |
@@ -108,6 +108,7 @@ npm run verify:acceptance
 | `examples/case-05-golden-555-typec` | 合规的 Type-C 锂电充电 555 呼吸灯板（正常基准，查防误报） | `npx tsx src/cli.ts audit examples/case-05-golden-555-typec -o artifacts/case-05` | 返回 `PASS`，`100/100`，检出问题数为 `0` |
 | `examples/case-06-mcu-boot-fb-decap` | `SY8089` 分压算错（输出 `6.6V` 对标称 `3V3`）+ `STM32` 的 `NRST`/`BOOT0` 悬空 + `VDD` 缺退耦电容 | `npx tsx src/cli.ts fix examples/case-06-mcu-boot-fb-decap -o artifacts/case-06` | 检出 4 项问题；自动改反馈电阻至 `45.0kΩ`、补 `NRST` 上拉 / `BOOT0` 下拉及 `100nF` 退耦；复审评分 `100/100` |
 | `examples/case-07-missing-datasheet-neg` | 未知型号 IC（`MYSTERY_ASIC_9000`）未挂载 Datasheet（资料缺失负例） | `npx tsx src/cli.ts audit examples/case-07-missing-datasheet-neg -o artifacts/case-07` | 不凭猜测报违规（误报数为 `0`），在报告 `unverifiedComponents` 中列出该器件待人工确认 |
+| `examples/case-08-ldo-dropout-mosfet` | `AMS1117-3.3` 压差不足（`3.5V -> 3V3`）+ `STM32` GPIO 直驱 `AO3400A` 缺栅极下拉 + `DC-005` `12V` 输入缺防反接/TVS | `npx tsx src/cli.ts fix examples/case-08-ldo-dropout-mosfet -o artifacts/case-08` | 检出 3 项问题；自动为 `Q1` 补 `10kΩ` 下拉电阻、框标压差不足 LDO 与裸露 DC 输入；复审 MOS 栅极缺陷清零 |
 
 详细验收记录见 [ACCEPTANCE_TABLE.md](./ACCEPTANCE_TABLE.md)。
 
