@@ -765,87 +765,10 @@ export async function extractSchematicGraph(
     projectPath: path.resolve(targetPath),
   });
 
-  if (!options.preferLiveCli || !client.ok || !client.doctor?.connected || !epro2Path) {
-    return { graph, esch2Path, epro2Path, esch2Content };
-  }
-
-  const epro2B64 = readFileSync(epro2Path).toString('base64');
-  const sessionMgr = new EdaCliSessionManager(client);
-
-  try {
-    const liveEnrichment = await sessionMgr.withIsolatedSession({ headless: true }, async (sid) => {
-      const code = [
-        "await new Promise(r => setTimeout(r, 1400));",
-        "const bin = Uint8Array.from(atob(__CLI__.args.epro2B64), c => c.charCodeAt(0));",
-        "const file = new File([bin], 'audit_import.epro2', { type: 'application/octet-stream' });",
-        "const impName = 'lceda-guard-audit-' + Date.now();",
-        "const brief = await eda.sys_FileManager.importProjectByProjectFile(file, undefined, undefined, { operation: 'New Project', newProjectOwnerTeamUuid: undefined, newProjectName: impName, newProjectFriendlyName: impName });",
-        "const uuid = brief && brief.uuid;",
-        "if (!uuid) throw new Error('导入工程至审查沙箱失败');",
-        "try {",
-        "  await new Promise(r => setTimeout(r, 1000));",
-        "  await eda.dmt_Project.openProject(uuid);",
-        "  await eda.dmt_Project.waitForReady();",
-        "  const schInfos = await eda.dmt_Schematic.getAllSchematicsInfo();",
-        "  const sch = schInfos[schInfos.length - 1];",
-        "  const pageUuid = sch.page[0].uuid;",
-        "  const ctx = { projectId: uuid, schematicName: sch.name, pageName: sch.page[0].name };",
-        "  const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);",
-        "  await eda.dmt_EditorControl.waitForDocumentReady(tabId);",
-        "  await eda.sch_Document.waitForAllDocsConsistent();",
-        "  const drcVerbose = await eda.sch_Drc.check(true, false, true);",
-        "  const allIds = await eda.sch_PrimitiveComponent.getAllPrimitiveId();",
-        "  const compBoxes = [];",
-        "  for (const cid of allIds) {",
-        "    const cg = await eda.sch_SourcePrimitiveComponent.get({ ...ctx, primitiveId: cid });",
-        "    const pg = await eda.sch_SourcePin.getGeometry({ ...ctx, primitiveId: cid });",
-        "    if (cg && cg.ok && cg.value && cg.value.designator && pg && pg.ok && pg.value && pg.value[0]) {",
-        "      compBoxes.push({ designator: cg.value.designator, primitiveId: cid, pins: pg.value });",
-        "    }",
-        "  }",
-        "  return { drcCount: drcVerbose.length, drcViolations: drcVerbose.map(v => v.rule + '(' + v.type + ')'), compBoxes };",
-        "} finally {",
-        "  try { await eda.dmt_Project.deleteProject(uuid); } catch (_) {}",
-        "}"
-      ].join('\n');
-
-      return await sessionMgr.invokeCode<{
-        drcCount: number;
-        drcViolations: string[];
-        compBoxes: Array<{
-          designator: string;
-          primitiveId: string;
-          pins: Array<{
-            pinNumber: string;
-            pinName: string;
-            x: number;
-            y: number;
-            side?: string;
-            bodyBBox?: { minX: number; minY: number; maxX: number; maxY: number };
-          }>;
-        }>;
-      }>(sid, code, { epro2B64 }, 90000);
-    });
-
-    for (const box of liveEnrichment.compBoxes) {
-      const node = graph.components.find((c) => c.designator === box.designator);
-      if (!node) continue;
-      const bb = box.pins[0]?.bodyBBox;
-      if (bb) {
-        node.bbox = {
-          x: bb.minX,
-          y: bb.minY,
-          width: bb.maxX - bb.minX,
-          height: bb.maxY - bb.minY,
-        };
-      }
-    }
-    graph.extractionMode = 'cli-live';
-    graph.nativeDrcViolationCount = liveEnrichment.drcCount;
-    graph.nativeDrcViolations = liveEnrichment.drcViolations;
-  } catch {
-    // Keep high-precision `.esch2` parsed graph if sandbox import isn't supported in a specific run mode
-  }
-
+  // Note: JLCEDA Pro v4.1.x's `dmt_Project.deleteProject` is a no-op stub returning false,
+  // so read-only `audit` avoids importing temporary cloud projects via `importProjectByProjectFile`
+  // and parses local `.eprj3`/`.esch2` source streams directly without polluting the user's account.
+  void client;
+  void options;
   return { graph, esch2Path, epro2Path, esch2Content };
 }
