@@ -92,7 +92,12 @@ npm test
 
 # 6. 跑全量 11 组验收测试（需打开嘉立创EDA专业版）
 npm run verify:acceptance
+
+# 7. 运行一键演示脚本（环境检测 -> Case-01 审查/修复 -> 打开对比 HTML 报告 -> Case-07 负例）
+npm run showcase
 ```
+
+录屏分镜见 [docs/DEMO_SCRIPT.md](./docs/DEMO_SCRIPT.md)。
 
 ---
 

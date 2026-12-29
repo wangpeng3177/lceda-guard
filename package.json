@@ -17,7 +17,7 @@
     "build:benchmarks": "tsx scripts/build-benchmark-boards.ts",
     "verify:acceptance": "tsx scripts/verify-acceptance.ts",
     "bench:models": "tsx scripts/bench-models.ts",
-    "showcase": "tsx scripts/verify-acceptance.ts --visual",
+    "showcase": "tsx scripts/showcase.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
