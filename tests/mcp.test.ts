@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { startMcpStdioServer } from '../src/mcp/server.js';
 import { AuditReport } from '../src/engine/types.js';
+import { TOOL_VERSION } from '../src/version.js';
 
 function createMcpHarness() {
   const input = new PassThrough();
@@ -63,6 +64,7 @@ describe('LCEDA-Guard MCP JSON-RPC stdio protocol', () => {
     try {
       const init = await mcp.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
       expect(init?.result?.serverInfo?.name).toBe('lceda-guard-mcp');
+      expect(init?.result?.serverInfo?.version).toBe(TOOL_VERSION);
 
       const notif = await mcp.send({ jsonrpc: '2.0', method: 'notifications/initialized' }, false);
       expect(notif).toBeNull();
@@ -108,7 +110,7 @@ describe('LCEDA-Guard MCP JSON-RPC stdio protocol', () => {
     const mcp = createMcpHarness();
     try {
       const report: AuditReport = {
-        toolVersion: '0.5.0',
+        toolVersion: TOOL_VERSION,
         timestamp: '2026-12-16T14:35:00.000Z',
         edaClientVersion: '4.1.126.e878aa07',
         edaRunMode: 'ONLINE',
@@ -171,6 +173,20 @@ describe('LCEDA-Guard MCP JSON-RPC stdio protocol', () => {
     } finally {
       mcp.close();
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps TOOL_VERSION, package.json version, and MCP serverInfo version in sync at 1.0.0', async () => {
+    const pkg = JSON.parse(readFileSync(path.resolve('package.json'), 'utf8')) as { version: string };
+    expect(TOOL_VERSION).toBe('1.0.0');
+    expect(pkg.version).toBe(TOOL_VERSION);
+
+    const mcp = createMcpHarness();
+    try {
+      const init = await mcp.send({ jsonrpc: '2.0', id: 20, method: 'initialize', params: {} });
+      expect(init?.result?.serverInfo?.version).toBe(TOOL_VERSION);
+    } finally {
+      mcp.close();
     }
   });
 });

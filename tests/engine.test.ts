@@ -836,7 +836,7 @@ describe('LCEDA-Guard Core Hardware Semantic Engine', () => {
 
   it('renders interactive HTML report with severity filters, search, unverified group, and screenshot switcher', () => {
     const sampleReport: AuditReport = {
-      toolVersion: '0.3.0',
+      toolVersion: '1.0.0',
       timestamp: '2026-12-16T14:30:00.000Z',
       edaClientVersion: '4.1.126.e878aa07',
       edaRunMode: 'ONLINE',

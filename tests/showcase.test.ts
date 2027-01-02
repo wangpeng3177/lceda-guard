@@ -28,7 +28,7 @@ function makeMockClient(connected: boolean): DetectedEdaClient {
 
 function makeMockReport(overrides: Partial<AuditReport> = {}): AuditReport {
   return {
-    toolVersion: '0.3.0',
+    toolVersion: '1.0.0',
     timestamp: '2026-12-29T12:00:00.000Z',
     edaClientVersion: '4.1.126',
     edaRunMode: 'ONLINE',

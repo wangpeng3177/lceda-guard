@@ -7,8 +7,9 @@ import { runDeterministicAudit } from './engine/rule-auditor.js';
 import { collectUnverifiedComponents, runLlmDatasheetAudit } from './engine/llm-auditor.js';
 import { AuditFinding, AuditReport } from './engine/types.js';
 import { renderHtmlReport, renderMarkdownReport } from './report/reporter.js';
+import { TOOL_VERSION } from './version.js';
 
-export const TOOL_VERSION = '0.3.0';
+export { TOOL_VERSION };
 
 function computeHealthScore(findings: AuditFinding[]): number {
   let score = 100;

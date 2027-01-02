@@ -6,6 +6,7 @@ import { detectEdaClient } from '../eda/detector.js';
 import { GuardInputError } from '../eda/extractor.js';
 import { SUPPORTED_PROVIDERS } from '../engine/llm-auditor.js';
 import { AuditReport } from '../engine/types.js';
+import { TOOL_VERSION } from '../version.js';
 
 export interface McpToolHandlers {
   onDetect?: () => Promise<unknown>;
@@ -98,7 +99,7 @@ export async function handleMcpRequest(
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'lceda-guard-mcp', version: '0.5.0' },
+          serverInfo: { name: 'lceda-guard-mcp', version: TOOL_VERSION },
         },
       };
     }

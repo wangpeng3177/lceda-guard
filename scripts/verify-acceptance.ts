@@ -54,7 +54,7 @@ async function main() {
     results.push({
       id: 'Case-01',
       type: 'normal',
-      description: 'Type-C CC1/CC2 悬空 + 12V 经磁珠烧 6V LDO 与 6.3V 电容闭环修复',
+      description: 'Type-C CC1/CC2 悬空 + 12V 经磁珠接入 6V LDO 与 6.3V 电容自动修复与复审',
       passed: ok,
       details: {
         initialFindings: fixRun.report.findings.map((f) => f.id),
@@ -178,7 +178,7 @@ async function main() {
     results.push({
       id: 'Case-05',
       type: 'normal',
-      description: '零缺陷黄金基准板（Type-C 锂电充电 555 呼吸灯工程）零误报核验',
+      description: '合规基准板（Type-C 锂电充电 555 呼吸灯工程）零误报核验',
       passed: ok,
       details: {
         status: auditRun.report.status,
@@ -187,7 +187,7 @@ async function main() {
         inferredRails: auditRun.report.projectSummary.inferredPowerRails,
       },
     });
-    console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-05 | 黄金基准板健康分 ${auditRun.report.score}/100 (误报数: ${auditRun.report.findings.length})`);
+    console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-05 | 合规基准板健康分 ${auditRun.report.score}/100 (误报数: ${auditRun.report.findings.length})`);
   }
 
   // 6. Case-06: Feedback Divider Mismatch + MCU BOOT0/NRST Floating + Missing Decoupling Cap
@@ -217,7 +217,7 @@ async function main() {
     results.push({
       id: 'Case-06',
       type: 'normal',
-      description: 'SY8089 分压反馈算错 + STM32 BOOT0/NRST 悬空与缺退耦电容闭环修复',
+      description: 'SY8089 分压反馈算错 + STM32 BOOT0/NRST 悬空与缺退耦电容自动修复与复审',
       passed: ok,
       details: {
         initialFindings: fixRun.report.findings.map((f) => f.id),
@@ -296,7 +296,7 @@ async function main() {
     console.log(`[${ok ? 'PASS' : 'FAIL'}] Case-08 | 初始检出 ${fixRun.report.findings.length} 项 -> 自动修复 ${fixRun.report.repairSummary?.appliedCount} 项 -> MOS 栅极缺陷清零`);
   }
 
-  // 6. Edge-01: Invalid / Missing File Intercept
+  // 9. Edge-01: Invalid / Missing File Intercept
   {
     let caughtMissing = false;
     let caughtExt = false;
@@ -321,7 +321,7 @@ async function main() {
     console.log(`[${ok ? 'PASS' : 'FAIL'}] Edge-01 | 非法输入结构化错误码拦截核验`);
   }
 
-  // 7. Edge-02: CLI Environment & Bridge Version Probe
+  // 10. Edge-02: CLI Environment & Bridge Version Probe
   {
     const det = await detectEdaClient({ probeBridge: true });
     const ok = det.ok && det.cliCapable && Boolean(det.doctor?.connected);
@@ -335,7 +335,7 @@ async function main() {
     console.log(`[${ok ? 'PASS' : 'FAIL'}] Edge-02 | 客户端探测 (${det.version}, mode=${det.runMode})`);
   }
 
-  // 8. Edge-03: Source Immutability & LLM Offline Graceful Degradation
+  // 11. Edge-03: Source Immutability & LLM Offline Graceful Degradation
   {
     const origEsch = path.resolve('examples/case-01-typec-ldo/sch/Schematic1/P1.esch2');
     const hashBefore = sha256File(origEsch);

@@ -209,7 +209,7 @@ function formatAcceptanceSection(acceptance: AcceptanceSummaryData | null | unde
 
   if (normalPassed.length > 0) {
     lines.push(
-      `  - 功能与防误报用例（${normalPassed.join('、')}）：覆盖 Type-C CC 与电容耐压修复、UART 反接与晶振容值修正、I2C 缺上拉补齐、SY8089 外挂手册审查画框、合规基准板 0 误报，以及分压电阻与 STM32 启动/退耦修复。`
+      `  - 功能与防误报用例（${normalPassed.join('、')}）：覆盖 Type-C CC 与电容耐压修复、UART 反接与晶振容值修正、I2C 缺上拉补齐、SY8089 外挂手册审查画框、合规基准板 0 误报、分压电阻与 STM32 启动/退耦修复，以及 LDO 压差与 MOS 栅极偏置审查修复。`
     );
   }
   if (edgePassed.length > 0) {
@@ -276,7 +276,7 @@ export function renderSubmissionSummary(input: SubmissionSummaryInput): string {
     '',
     '## 2. 立项目标完成情况',
     '- **G1 工程解析与电源树推导**：已完成。支持单页及多页 `.eprj3`/`.esch2` 跨页网络合并，可沿 0Ω 电阻、磁珠、电感、保险丝及已知稳压器推导下游电压。',
-    '- **G2 语义审查与防误报机制**：已完成。覆盖 Type-C CC 下拉、I2C 上拉、器件/电容耐压、LDO 压差裕量、反馈分压、UART 反接、晶振容值、MCU 启动/复位与退耦、MOS 栅极偏置及 DC 输入保护规则；未知器件缺手册时仅列待确认清单，不无依据报错。',
+    '- **G2 语义审查与防误报机制**：已完成。覆盖 Type-C CC 下拉、I2C 上拉、器件/电容耐压、LDO 压差裕量、反馈分压、UART 反接、晶振容值、MCU 启动/复位与退耦、MOS 栅极偏置、DC 输入保护及 MCU ADC 输入超量程规则；未知器件缺手册时仅列待确认清单，不无依据报错。',
     '- **G3 画布批注与自动修复**：已完成。在 `--headless true` 独立会话中调用 `SCH_Source*` 写入修复与批注，并等待 `waitForPersistReady`、`waitForAllDocsConsistent` 及 `SCH_Drc`、`format validate` 核验。',
     '- **G4 报告与对比图交付**：已完成。支持导出修复前后原理图 PNG、Markdown/JSON 报告与交互式 HTML 报告（筛选、搜索、对比图切换、待确认分组），并提供 stdio MCP Server 与 Skill 文档。',
     formatModelLine(input.modelResults),
